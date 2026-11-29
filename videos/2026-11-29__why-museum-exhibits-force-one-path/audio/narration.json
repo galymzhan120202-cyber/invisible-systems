@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You step into a museum, excited by discovery. All you want is freedom to wander, exploring each piece at your own pace.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "But almost immediately, you notice it. Ropes, barriers, floor markings – they guide you in one direction. Your path isn't open; it's a predetermined route.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "It feels restrictive, doesn't it? You might wonder if it’s about control, or rushing you through. Surely they don't trust visitors to explore freely?",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "Yet, this guided journey isn't about limitation, but optimization. Museums carefully design an experience: ensuring visitors see key pieces, understand the story, and avoids bottlenecks.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "The cost is your imagined freedom. But the reward is a richer, more intentional visit. You'll miss less, get stuck less, making the journey smoother and more impactful.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "So next time you follow those subtle cues, know you're not just walking a path. You're on a curated journey, designed to reveal invisible systems of discovery.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

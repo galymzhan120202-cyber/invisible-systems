@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Supermarkets Put Pricey Items at Eye Level</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;           // platform-safe vertical band (~8%)
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey for secondary dots
+var BLUE  = "#4C86F0";              // signal blue  -> the system / the wave
+var AMBER = "#F2A93B";              // warm amber   -> YOU / what you want
+var CORAL = "#FF5B5B";              // coral red    -> the naive model / false signal
+
+var DUR = 60;
+window.__duration = DUR;
+
+// Supermarket specific constants
+var SHELF_X = CX;
+var SHELF_W = 800;
+var SHELF_H = BOT - TOP - 100; // Make shelf slightly shorter than full band
+var SHELF_Y = TOP + SHELF_H / 2 + 50; // Center shelf in the band vertically
+
+var SHOPPER_X_START = CX - 300; // Shopper starts to the left
+var SHOPPER_X_END = CX - 100; // Shopper's resting position
+var SHOPPER_Y = SHELF_Y + SHELF_H / 2 + 100; // Shopper stands below the shelf
+
+var EYE_LEVEL_Y_TOP = SHELF_Y - SHELF_H * 0.2; // Top of eye-level zone
+var EYE_LEVEL_Y_BOT = SHELF_Y + SHELF_H * 0.2; // Bottom of eye-level zone
+var EYE_LEVEL_H = EYE_LEVEL_Y_BOT - EYE_LEVEL_Y_TOP;
+
+var PRODUCT_W = 80;
+var PRODUCT_H = 100;
+var PRODUCT_GAP = 120;
+var PRODUCT_ROWS = 4;
+var PRODUCT_COLS = Math.floor(SHELF_W / PRODUCT_GAP);
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function chevron(x, y, size, col, op) {
+  var d = "M " + (x - size) + " " + (y + size * 0.55) + " L " + x + " " + (y - size * 0.55) + " L " + (x + size) + " " + (y + size * 0.55);
+  return pathTag(d, col, 14, op);
+}
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+// Custom shapes for this animation
+function stickFigure(x, y, col, headAngle, armAngle, legPhase, handOpen, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  var bodyH = 100, headR = 25, armL = 60, legL = 70;
+  var bodyY = y - headR - bodyH / 2;
+  var headX = x + Math.sin(headAngle) * 5;
+  var headY = y - headR - bodyH - 10 + Math.cos(headAngle) * 5;
+
+  // Head
+  g += dot(headX, headY, headR, col);
+  // Body
+  g += line(x, bodyY - bodyH / 2, x, bodyY + bodyH / 2, col, 10);
+  // Arms
+  var armAttachY = bodyY - bodyH / 4;
+  var arm1X = x - armL * Math.cos(armAngle - legPhase * 0.8);
+  var arm1Y = armAttachY + armL * Math.sin(armAngle - legPhase * 0.8);
+  var arm2X = x + armL * Math.cos(armAngle + legPhase * 0.8);
+  var arm2Y = armAttachY + armL * Math.sin(armAngle + legPhase * 0.8);
+
+  g += line(x, armAttachY, arm1X, arm1Y, col, 8);
+  g += line(x, armAttachY, arm2X, arm2Y, col, 8);
+  
+  if (handOpen) { // For reaching hand
+      g += line(arm1X - 10, arm1Y - 10, arm1X + 10, arm1Y + 10, col, 8);
+  }
+  
+  // Legs
+  g += line(x, bodyY + bodyH / 2, x - legL * Math.sin(legPhase), bodyY + bodyH / 2 + legL * Math.cos(legPhase), col, 10);
+  g += line(x, bodyY + bodyH / 2, x + legL * Math.sin(legPhase), bodyY + bodyH / 2 + legL * Math.cos(legPhase), col, 10);
+
+  g += '</g>';
+  return g;
+}
+
+function productRect(x, y, w, h, col, op) {
+  return rrect(x, y, w, h, 8, col, op);
+}
+
+function productCylinder(x, y, w, h, col, op) {
+  var r = w / 2;
+  var g = '<g opacity="' + (op == null ? 1 : op) + '">';
+  g += rrect(x, y, w, h, r, col); // Main body
+  g += dot(x, y - h / 2, r, col); // Top cap
+  g += ring(x, y + h / 2, r, col, 8); // Bottom cap outline
+  g += '</g>';
+  return g;
+}
+
+function shelfProduct(x, y, id, col, op) {
+  var type = Math.floor(rnd(id) * 2);
+  if (type === 0) return productRect(x, y, PRODUCT_W, PRODUCT_H, col, op);
+  return productCylinder(x, y, PRODUCT_W, PRODUCT_H, col, op);
+}
+
+function questionMark(x, y, size, col, op) {
+  var d = "M " + x + " " + (y - size) +
+          " A " + (size * 0.4) + " " + (size * 0.4) + " 0 1 1 " + (x - size * 0.4) + " " + (y - size * 0.5) +
+          " L " + (x - size * 0.4) + " " + (y + size * 0.1) +
+          " M " + x + " " + (y + size * 0.4);
+  return pathTag(d, col, 10, op) + dot(x, y + size * 0.4, 10, col, op);
+}
+
+function arrow(x1, y1, x2, y2, col, sw, op) {
+  var angle = Math.atan2(y2 - y1, x2 - x1);
+  var headLen = 30;
+  var headAngle = Math.PI / 6;
+  var d = "M " + x1 + " " + y1 + " L " + x2 + " " + y2 +
+          " M " + x2 + " " + y2 + " L " + (x2 - headLen * Math.cos(angle - headAngle)) + " " + (y2 - headLen * Math.sin(angle - headAngle)) +
+          " M " + x2 + " " + y2 + " L " + (x2 - headLen * Math.cos(angle + headAngle)) + " " + (y2 - headLen * Math.sin(angle + headAngle));
+  return pathTag(d, col, sw, op);
+}
+
+/* Base shelf structure */
+function renderShelfProducts(u, currentSceneIdx, op) {
+  op = (op == null ? 1 : op);
+  var s = '';
+
+  var startX = SHELF_X - SHELF_W / 2 + PRODUCT_W / 2 + 30;
+  var startY = SHELF_Y - SHELF_H / 2 + PRODUCT_H / 2 + 20;
+
+  for (var row = 0; row < PRODUCT_ROWS; row++) {
+    for (var col = 0; col < PRODUCT_COLS; col++) {
+      var prodX = startX + col * PRODUCT_GAP + rnd(row * 100 + col) * 20 - 10;
+      var prodY = startY + row * (SHELF_H / PRODUCT_ROWS) + rnd(row * 100 + col + 1) * 20 - 10;
+      var prodId = row * PRODUCT_COLS + col;
+
+      var isEyeLevel = (prodY > EYE_LEVEL_Y_TOP && prodY < EYE_LEVEL_Y_BOT);
+      var prodCol = WHITE;
+      var prodOp = 1;
+
+      // Scene specific product rendering
+      if (currentSceneIdx === 2) { // GO: glowing eye-level
+        if (isEyeLevel) {
+          prodCol = lerp(WHITE, BLUE, pulse(u, 0.4, 0.2)); // Brief blue glow
+        } else {
+          prodOp = 0.4; // Dull other products
+        }
+      } else if (currentSceneIdx === 3) { // SEARCH: coral red outline for eye-level
+        if (isEyeLevel) {
+          s += rrectStroke(prodX, prodY, PRODUCT_W + 10, PRODUCT_H + 10, 10, CORAL, 8, pulse(u, 0.5, 0.3));
+        }
+      } else if (currentSceneIdx === 4) { // FIND: segmented shelf, no individual products
+        continue;
+      } else if (currentSceneIdx === 5) { // TAKE: guided choice, one product glows blue
+        var targetProdRow = 1; // Second row from top
+        var targetProdCol = 2; // Third product from left
+        var targetProdId = targetProdRow * PRODUCT_COLS + targetProdCol;
+        if (prodId === targetProdId && isEyeLevel) {
+          prodCol = BLUE;
+        }
+      } // Scene 1 and 6 render products as white.
+
+      s += shelfProduct(prodX, prodY, prodId, prodCol, prodOp * op);
+    }
+  }
+  return s;
+}
+
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var shopperX = lerp(SHOPPER_X_START, SHOPPER_X_END, ramp(u, 0.0, 0.4));
+  var headScan = Math.sin(u * Math.PI * 2) * 0.3; // Gentle head scan
+  var walkPhase = Math.sin(u * Math.PI * 4) * 0.5; // Walking motion
+  var camPanX = lerp(100, 0, ramp(u, 0.0, 0.4));
+  var camScale = lerp(1.05, 1.0, ramp(u, 0.0, 0.4));
+
+  s += '<g ' + camera(camScale, camPanX, 0) + '>';
+  s += rrectStroke(SHELF_X, SHELF_Y, SHELF_W, SHELF_H, 20, WHITE, 10); // Shelf outline
+  s += renderShelfProducts(u, 1);
+  s += stickFigure(shopperX, SHOPPER_Y, AMBER, headScan, 0, walkPhase, false);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  var camZoom = lerp(1.0, 1.1, ramp(u, 0.0, 0.4));
+  var camPanY = lerp(0, -50, ramp(u, 0.0, 0.4)); // Zoom into eye level
+
+  s += '<g ' + camera(camZoom, 0, camPanY) + '>';
+  s += rrectStroke(SHELF_X, SHELF_Y, SHELF_W, SHELF_H, 20, WHITE, 10); // Shelf outline
+  s += renderShelfProducts(u, 2); // Products glow blue
+  s += stickFigure(SHOPPER_X_END, SHOPPER_Y, AMBER, 0, 0, 0, false); // Shopper static, focused
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  var qOp = ramp(u, 0.0, 0.3) * (1 - ramp(u, 0.8, 1.0));
+  var qWobble = Math.sin(u * Math.PI * 6) * 10 * pulse(u, 0.5, 0.4);
+
+  s += '<g ' + camera(1.1, 0, -50) + '>'; // Maintain zoom from scene 2
+  s += rrectStroke(SHELF_X, SHELF_Y, SHELF_W, SHELF_H, 20, WHITE, 10); // Shelf outline
+  s += renderShelfProducts(u, 3); // Products outlined coral red
+  s += stickFigure(SHOPPER_X_END, SHOPPER_Y, AMBER, 0, 0, 0, false);
+  s += questionMark(SHOPPER_X_END + 80 + qWobble, SHOPPER_Y - 200, 40, CORAL, qOp);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  var shelfMorph = ramp(u, 0.0, 0.4); // Morph from simple to segmented
+  var primePulse = Math.sin(u * Math.PI * 4) * 0.05 + 0.9; // Gentle pulse for prime real estate
+
+  s += '<g ' + camera(1.0, 0, 0) + '>'; // Zoom out slightly
+  // Fade out old shelf outline
+  s += rrectStroke(SHELF_X, SHELF_Y, SHELF_W, SHELF_H, 20, WHITE, 10, 1 - shelfMorph);
+
+  // Segmented shelf base
+  s += rrect(SHELF_X, SHELF_Y, SHELF_W, SHELF_H, 20, WHITE, shelfMorph * 0.2); // Base fill
+
+  // Top section (Stretching)
+  var topY = SHELF_Y - SHELF_H / 2 + (EYE_LEVEL_Y_TOP - (SHELF_Y - SHELF_H / 2)) / 2;
+  var topH = EYE_LEVEL_Y_TOP - (SHELF_Y - SHELF_H / 2);
+  s += rrectStroke(SHELF_X, topY, SHELF_W, topH, 0, WHITE, 4, shelfMorph);
+
+  // Prime Real Estate (Eye Level)
+  var primeY = (EYE_LEVEL_Y_TOP + EYE_LEVEL_Y_BOT) / 2;
+  s += rrect(SHELF_X, primeY, SHELF_W, EYE_LEVEL_H, 0, BLUE, shelfMorph * 0.4 * primePulse);
+  s += rrectStroke(SHELF_X, primeY, SHELF_W, EYE_LEVEL_H, 0, BLUE, 8, shelfMorph * primePulse);
+
+  // Bottom section (Kneeling)
+  var botY = SHELF_Y + SHELF_H / 2 - ((SHELF_Y + SHELF_H / 2) - EYE_LEVEL_Y_BOT) / 2;
+  var botH = (SHELF_Y + SHELF_H / 2) - EYE_LEVEL_Y_BOT;
+  s += rrectStroke(SHELF_X, botY, SHELF_W, botH, 0, WHITE, 4, shelfMorph);
+
+  s += renderShelfProducts(u, 4); // No products rendered in this scene
+  // Shopper
+  s += stickFigure(SHOPPER_X_END, SHOPPER_Y, AMBER, 0, 0, 0, false);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  var handReach = ramp(u, 0.0, 0.4);
+  
+  var targetProdRow = 1; // Second row from top
+  var targetProdCol = 2; // Third product from left
+  var startX = SHELF_X - SHELF_W / 2 + PRODUCT_W / 2 + 30;
+  var targetProdX = startX + targetProdCol * PRODUCT_GAP + rnd(targetProdRow * 100 + targetProdCol) * 20 - 10;
+  var targetProdY = EYE_LEVEL_Y_TOP + PRODUCT_H / 2 + 20;
+
+  var handX = lerp(SHOPPER_X_END + 20, targetProdX, handReach);
+  var handY = lerp(SHOPPER_Y - 100, targetProdY, handReach);
+
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Segmented shelf (from scene 4)
+  s += rrect(SHELF_X, SHELF_Y, SHELF_W, SHELF_H, 20, WHITE, 0.2);
+  s += rrect(SHELF_X, (EYE_LEVEL_Y_TOP + EYE_LEVEL_Y_BOT) / 2, SHELF_W, EYE_LEVEL_H, 0, BLUE, 0.4);
+  s += rrectStroke(SHELF_X, (EYE_LEVEL_Y_TOP + EYE_LEVEL_Y_BOT) / 2, SHELF_W, EYE_LEVEL_H, 0, BLUE, 8);
+
+  s += renderShelfProducts(u, 5); // One product glows blue
+
+  // Shopper with reaching hand
+  s += stickFigure(SHOPPER_X_END, SHOPPER_Y, AMBER, 0, Math.PI / 2 * handReach, 0, true); // Arm extended
+  
+  // Subtle blue arrow guiding the hand
+  var arrowOp = ramp(u, 0.2, 0.6) * (1 - ramp(u, 0.8, 1.0));
+  s += arrow(SHOPPER_X_END + 30, SHOPPER_Y - 100, handX, handY, BLUE, 6, arrowOp);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  var gridOp = ramp(u, 0.1, 0.5);
+  var nodPhase = Math.sin(u * Math.PI * 2) * 0.2; // Gentle nod
+
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += renderShelfProducts(u, 6); // Products are visible
+
+  // Shelf with grid overlay
+  s += rrectStroke(SHELF_X, SHELF_Y, SHELF_W, SHELF_H, 20, WHITE, 10, 1 - gridOp * 0.5); // Fade old outline
+  s += rrect(SHELF_X, SHELF_Y, SHELF_W, SHELF_H, 20, WHITE, 0.2); // Base fill
+  s += rrectStroke(SHELF_X, SHELF_Y, SHELF_W, SHELF_H, 20, BLUE, 10, gridOp); // New blue outline
+
+  // Grid lines
+  var startX = SHELF_X - SHELF_W / 2;
+  var endX = SHELF_X + SHELF_W / 2;
+  var startY = SHELF_Y - SHELF_H / 2;
+  var endY = SHELF_Y + SHELF_H / 2;
+
+  for (var i = 0; i <= PRODUCT_ROWS; i++) {
+    var y = startY + i * (SHELF_H / PRODUCT_ROWS);
+    s += line(startX, y, endX, y, BLUE, 2, gridOp * 0.6);
+  }
+  for (var j = 0; j <= PRODUCT_COLS; j++) {
+    var x = startX + j * (SHELF_W / PRODUCT_COLS);
+    s += line(x, startY, x, endY, BLUE, 2, gridOp * 0.6);
+  }
+
+  // Highlight eye-level zone more prominently
+  s += rrectStroke(SHELF_X, (EYE_LEVEL_Y_TOP + EYE_LEVEL_Y_BOT) / 2, SHELF_W, EYE_LEVEL_H, 0, BLUE, 8, gridOp * 0.8);
+
+  // Shopper nodding
+  s += stickFigure(SHOPPER_X_END, SHOPPER_Y, AMBER, nodPhase, 0, 0, false);
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; } // Ensure final frame is stable
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

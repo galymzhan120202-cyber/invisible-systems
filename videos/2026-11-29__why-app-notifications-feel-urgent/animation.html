@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why App Notifications Feel So Urgent</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;           // platform-safe vertical band (~8%)
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue  -> system / rules
+var AMBER = "#F2A93B";              // warm amber   -> YOU / desire
+var CORAL = "#FF5B5B";              // coral red    -> naive model / friction
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* ---------- custom elements ---------- */
+// Stick figure: x, y is bottom center.
+function stickFigure(x, y, color, pose, op) {
+  op = (op == null ? 1 : op);
+  var headR = 36, bodyH = 120, armL = 80, legL = 90;
+  var headY = y - bodyH - headR - 10;
+  var bodyTopY = y - bodyH - 10;
+  var bodyBotY = y - 10;
+
+  var headX = x, bodyX = x;
+  var arm1X1 = x, arm1Y1 = bodyTopY + bodyH * 0.2;
+  var arm2X1 = x, arm2Y1 = arm1Y1;
+  var leg1X1 = x, leg1Y1 = bodyBotY;
+  var leg2X1 = x, leg2Y1 = bodyBotY;
+
+  var arm1X2, arm1Y2, arm2X2, arm2Y2, leg1X2, leg1Y2, leg2X2, leg2Y2;
+  var gazeX = 0, gazeY = 0; // for eye direction
+
+  switch (pose) {
+    case 'focused':
+      arm1X2 = x - 50; arm1Y2 = arm1Y1 + 40;
+      arm2X2 = x + 50; arm2Y2 = arm2Y1 + 40;
+      leg1X2 = x - 20; leg1Y2 = y + legL * 0.5;
+      leg2X2 = x + 20; leg2Y2 = y + legL * 0.5;
+      gazeX = -10; gazeY = -10;
+      break;
+    case 'tap-phone':
+      arm1X2 = x - 50; arm1Y2 = arm1Y1 + 40;
+      arm2X2 = x + 90; arm2Y2 = arm2Y1 - 20; // reaching for phone
+      leg1X2 = x - 20; leg1Y2 = y + legL * 0.5;
+      leg2X2 = x + 20; leg2Y2 = y + legL * 0.5;
+      gazeX = 20; gazeY = -10;
+      break;
+    case 'slumped':
+      headY += 20; bodyTopY += 20; bodyBotY += 20;
+      arm1X2 = x - 40; arm1Y2 = arm1Y1 + 60;
+      arm2X2 = x + 40; arm2Y2 = arm2Y1 + 60;
+      leg1X2 = x - 20; leg1Y2 = y + legL * 0.5 + 20;
+      leg2X2 = x + 20; leg2Y2 = y + legL * 0.5 + 20;
+      gazeX = 0; gazeY = 10;
+      break;
+    case 'confused':
+      headY -= 10;
+      arm1X2 = x - 60; arm1Y2 = arm1Y1 - 10; // hand to chin
+      arm2X2 = x + 40; arm2Y2 = arm2Y1 + 40;
+      leg1X2 = x - 20; leg1Y2 = y + legL * 0.5;
+      leg2X2 = x + 20; leg2Y2 = y + legL * 0.5;
+      gazeX = 0; gazeY = -5;
+      break;
+    case 'aha':
+      headY -= 20;
+      arm1X2 = x - 40; arm1Y2 = arm1Y1 + 20;
+      arm2X2 = x + 40; arm2Y2 = arm2Y1 + 20;
+      leg1X2 = x - 20; leg1Y2 = y + legL * 0.5;
+      leg2X2 = x + 20; leg2Y2 = y + legL * 0.5;
+      gazeX = 0; gazeY = -20;
+      break;
+    case 'overwhelmed':
+      headY += 10; bodyTopY += 10; bodyBotY += 10;
+      arm1X2 = x - 70; arm1Y2 = arm1Y1 + 30; // arms out, a bit slumped
+      arm2X2 = x + 70; arm2Y2 = arm2Y1 + 30;
+      leg1X2 = x - 20; leg1Y2 = y + legL * 0.5 + 10;
+      leg2X2 = x + 20; leg2Y2 = y + legL * 0.5 + 10;
+      gazeX = 0; gazeY = 10;
+      break;
+    case 'empowered':
+      headY -= 10;
+      arm1X2 = x - 60; arm1Y2 = arm1Y1 + 10; // arms akimbo
+      arm2X2 = x + 60; arm2Y2 = arm2Y1 + 10;
+      leg1X2 = x - 20; leg1Y2 = y + legL * 0.5;
+      leg2X2 = x + 20; leg2Y2 = y + legL * 0.5;
+      gazeX = 0; gazeY = -15;
+      break;
+    case 'reach-phone':
+      arm1X2 = x - 50; arm1Y2 = arm1Y1 + 40;
+      arm2X2 = x + 90; arm2Y2 = arm2Y1 - 20; // reaching for phone
+      leg1X2 = x - 20; leg1Y2 = y + legL * 0.5;
+      leg2X2 = x + 20; leg2Y2 = y + legL * 0.5;
+      gazeX = 20; gazeY = -10;
+      break;
+    default: // default to standing
+      arm1X2 = x - 40; arm1Y2 = arm1Y1 + 40;
+      arm2X2 = x + 40; arm2Y2 = arm2Y1 + 40;
+      leg1X2 = x - 20; leg1Y2 = y + legL * 0.5;
+      leg2X2 = x + 20; leg2Y2 = y + legL * 0.5;
+      break;
+  }
+
+  var g = '<g opacity="' + op + '">';
+  g += dot(headX, headY, headR, color); // Head
+  g += line(bodyX, bodyTopY, bodyX, bodyBotY, color, 12); // Body
+  g += line(arm1X1, arm1Y1, arm1X2, arm1Y2, color, 10); // Left Arm
+  g += line(arm2X1, arm2Y1, arm2X2, arm2Y2, color, 10); // Right Arm
+  g += line(leg1X1, leg1Y1, leg1X2, leg1Y2, color, 10); // Left Leg
+  g += line(leg2X1, leg2Y1, leg2X2, leg2Y2, color, 10); // Right Leg
+  g += dot(headX + gazeX, headY + gazeY, 8, WHITE); // Gaze dot
+  g += '</g>';
+  return g;
+}
+
+// Generic phone icon
+function phone(x, y, w, h, rad, fillCol, strokeCol, sw, op) {
+  var s = '';
+  if (fillCol) s += rrect(x, y, w, h, rad, fillCol, op);
+  if (strokeCol) s += rrectStroke(x, y, w, h, rad, strokeCol, sw, op);
+  return s;
+}
+
+// Notification bubble with glyph
+function notificationBubble(x, y, r, fillCol, strokeCol, sw, op, glyphType, glyphCol, glyphSize) {
+  var s = '';
+  s += ring(x, y, r, strokeCol, sw, op);
+  if (glyphType === 'exclamation') {
+    s += line(x, y - r * 0.4, x, y + r * 0.2, glyphCol, sw, op);
+    s += dot(x, y + r * 0.4, sw * 0.4, glyphCol, op);
+  } else if (glyphType === 'sale') {
+    s += line(x - r * 0.3, y - r * 0.3, x + r * 0.3, y + r * 0.3, glyphCol, sw, op);
+    s += line(x + r * 0.3, y - r * 0.3, x - r * 0.3, y + r * 0.3, glyphCol, sw, op);
+  } else if (glyphType === 'alarm') {
+    var bellBottomY = y + r * 0.4;
+    var bellTopY = y - r * 0.4;
+    s += pathTag("M " + (x - r * 0.3) + " " + bellBottomY + " L " + (x - r * 0.4) + " " + bellTopY +
+                 " L " + (x + r * 0.4) + " " + bellTopY + " L " + (x + r * 0.3) + " " + bellBottomY, glyphCol, sw, op);
+    s += line(x - r * 0.2, bellTopY - r * 0.1, x + r * 0.2, bellTopY - r * 0.1, glyphCol, sw, op);
+    s += dot(x, bellBottomY, sw * 0.4, glyphCol, op);
+  }
+  return s;
+}
+
+function questionMark(x, y, size, col, sw, op) {
+  var d = "M " + (x - size * 0.2) + " " + (y - size * 0.4) +
+          " Q " + (x + size * 0.4) + " " + (y - size * 0.4) + " " + (x + size * 0.4) + " " + (y) +
+          " Q " + (x + size * 0.4) + " " + (y + size * 0.4) + " " + (x + size * 0.1) + " " + (y + size * 0.4);
+  return pathTag(d, col, sw, op) + dot(x, y + size * 0.6, sw * 0.4, col, op);
+}
+
+function lightbulb(x, y, size, col, sw, op) {
+  var bulbR = size * 0.4;
+  var neckH = size * 0.2;
+  var baseW = size * 0.3;
+  var s = '';
+  s += ring(x, y - neckH, bulbR, col, sw, op);
+  s += line(x - baseW / 2, y + bulbR - neckH, x - baseW / 2, y + bulbR + neckH, col, sw, op);
+  s += line(x + baseW / 2, y + bulbR - neckH, x + baseW / 2, y + bulbR + neckH, col, sw, op);
+  s += line(x - baseW / 2, y + bulbR + neckH, x + baseW / 2, y + bulbR + neckH, col, sw, op);
+  return s;
+}
+
+function clock(x, y, r, col, sw, handCol, handLength, op) {
+  var s = ring(x, y, r, col, sw, op);
+  s += line(x, y, x + handLength * Math.sin(0), y - handLength * Math.cos(0), handCol, sw * 0.8, op); // Hour hand (up)
+  s += line(x, y, x + handLength * 0.6 * Math.sin(Math.PI * 0.5), y - handLength * 0.6 * Math.cos(Math.PI * 0.5), handCol, sw * 0.8, op); // Minute hand (right)
+  return s;
+}
+
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+var SF_X = CX - 200, SF_Y = BOT - 100; // Stick figure base position
+var PHONE_X = CX + 200, PHONE_Y = CY + 100; // Phone base position
+var PHONE_W = 120, PHONE_H = 200, PHONE_RAD = 24;
+var NOTIF_R = 40;
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.05, smooth(ramp(u, 0.0, 0.2)));
+  scale = lerp(scale, 1.0, smooth(ramp(u, 0.8, 1.0)));
+  var tx = lerp(0, -30, smooth(ramp(u, 0.0, 0.2)));
+  tx = lerp(tx, 0, smooth(ramp(u, 0.8, 1.0)));
+  var ty = lerp(0, -50, smooth(ramp(u, 0.0, 0.2)));
+  ty = lerp(ty, 0, smooth(ramp(u, 0.8, 1.0)));
+
+  s += '<g ' + camera(scale, tx, ty) + '>';
+
+  // Stick figure and task
+  s += stickFigure(SF_X, SF_Y, AMBER, 'focused', 1);
+  var blockY = SF_Y - 180;
+  s += rrect(SF_X - 100, blockY, 80, 80, 8, WHITE, 1);
+  s += rrect(SF_X - 140, blockY + 60, 60, 60, 6, WHITE, 1);
+  s += rrect(SF_X - 60, blockY + 60, 60, 60, 6, WHITE, 1);
+
+  // Phone appears
+  var phoneOp = ramp(u, 0.2, 0.4);
+  s += phone(PHONE_X, PHONE_Y, PHONE_W, PHONE_H, PHONE_RAD, null, WHITE, 8, phoneOp);
+
+  // Phone flash
+  var flashOp = pulse(u, 0.45, 0.08);
+  s += rrect(PHONE_X, PHONE_Y, PHONE_W + 20, PHONE_H + 20, PHONE_RAD + 10, WHITE, flashOp * 0.6);
+
+  // Notification bubble with exclamation mark
+  var notifScale = ramp(u, 0.5, 0.7);
+  var notifOp = clamp(notifScale * 1.5, 0, 1);
+  s += notificationBubble(PHONE_X + PHONE_W * 0.4, PHONE_Y - PHONE_H * 0.4, NOTIF_R * notifScale, null, AMBER, 8, notifOp, 'exclamation', AMBER);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO */
+function scene2(u) {
+  var s = '';
+
+  // Stick figure drops task, taps phone
+  var tapProg = ramp(u, 0.0, 0.2);
+  var slumpProg = ramp(u, 0.6, 0.9);
+  var currentPose = 'focused';
+  if (tapProg > 0) currentPose = 'tap-phone';
+  if (slumpProg > 0) currentPose = 'slumped';
+
+  var sfColor = lerp(AMBER, DIM, slumpProg);
+  s += stickFigure(SF_X, SF_Y, sfColor, currentPose, 1);
+
+  // Task blocks fall away
+  var blockFall = easeIn(ramp(u, 0.0, 0.15)) * 200;
+  s += rrect(SF_X - 100, SF_Y - 180 + blockFall, 80, 80, 8, WHITE, 1 - ramp(u, 0.1, 0.2));
+  s += rrect(SF_X - 140, SF_Y - 120 + blockFall, 60, 60, 6, WHITE, 1 - ramp(u, 0.1, 0.2));
+  s += rrect(SF_X - 60, SF_Y - 120 + blockFall, 60, 60, 6, WHITE, 1 - ramp(u, 0.1, 0.2));
+
+  s += phone(PHONE_X, PHONE_Y, PHONE_W, PHONE_H, PHONE_RAD, null, WHITE, 8, 1);
+
+  // Notification transforms to mundane icon
+  var notifX = PHONE_X + PHONE_W * 0.4;
+  var notifY = PHONE_Y - PHONE_H * 0.4;
+  var notifScale = 1;
+  var glyphType = 'exclamation';
+  var glyphColor = AMBER;
+
+  var transformProg = ramp(u, 0.3, 0.5);
+  if (transformProg > 0) {
+    glyphType = 'sale';
+    glyphColor = lerp(AMBER, DIM, transformProg);
+  }
+
+  s += notificationBubble(notifX, notifY, NOTIF_R, null, glyphColor, 8, 1, glyphType, glyphColor);
+
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH */
+function scene3(u) {
+  var s = '';
+
+  // Stick figure confused, hand to chin
+  s += stickFigure(SF_X, SF_Y, AMBER, 'confused', 1);
+
+  // Question marks
+  var qOp = ramp(u, 0.1, 0.4);
+  s += questionMark(SF_X - 80, SF_Y - 300, 50, WHITE, 8, qOp);
+  s += questionMark(SF_X + 20, SF_Y - 340, 40, WHITE, 8, qOp * 0.8);
+
+  // Phone with coral tint
+  var coralTintOp = ramp(u, 0.3, 0.7) * (1 - ramp(u, 0.8, 1.0));
+  s += phone(PHONE_X, PHONE_Y, PHONE_W, PHONE_H, PHONE_RAD, CORAL, null, 0, coralTintOp * 0.15);
+  s += phone(PHONE_X, PHONE_Y, PHONE_W, PHONE_H, PHONE_RAD, null, WHITE, 8, 1);
+
+  // Notification shrinks, ping emanates
+  var notifX = PHONE_X + PHONE_W * 0.4;
+  var notifY = PHONE_Y - PHONE_H * 0.4;
+  var shrinkProg = ramp(u, 0.0, 0.2);
+  var notifR = lerp(NOTIF_R, NOTIF_R * 0.5, shrinkProg);
+  var notifOp = lerp(1, 0.3, shrinkProg);
+  s += notificationBubble(notifX, notifY, notifR, null, DIM, 8, notifOp, 'sale', DIM);
+
+  var pingOp = ramp(u, 0.4, 0.7) * (1 - ramp(u, 0.8, 1.0));
+  var pingR = lerp(NOTIF_R * 0.5, NOTIF_R * 2, smooth(u % 0.5));
+  s += ring(notifX, notifY, pingR, CORAL, 10, pingOp * 0.6);
+
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND */
+function scene4(u) {
+  var s = '';
+
+  // Stick figure "aha!" moment
+  s += stickFigure(SF_X, SF_Y, AMBER, 'aha', 1);
+  var lightbulbOp = ramp(u, 0.4, 0.6);
+  s += lightbulb(SF_X, SF_Y - 380, 80, AMBER, 10, lightbulbOp);
+
+  // Phone transforms into abstract system
+  var transformProg = ramp(u, 0.0, 0.3);
+  var phoneOp = lerp(1, 0, transformProg);
+  s += phone(PHONE_X, PHONE_Y, PHONE_W, PHONE_H, PHONE_RAD, null, WHITE, 8, phoneOp);
+
+  var systemOp = lerp(0, 1, transformProg);
+  var sysNodeR = 20;
+  var sysNodes = [
+    {x: PHONE_X - 80, y: PHONE_Y - 60},
+    {x: PHONE_X + 80, y: PHONE_Y - 60},
+    {x: PHONE_X, y: PHONE_Y},
+    {x: PHONE_X - 80, y: PHONE_Y + 60},
+    {x: PHONE_X + 80, y: PHONE_Y + 60},
+  ];
+  for (var i = 0; i < sysNodes.length; i++) {
+    s += dot(sysNodes[i].x, sysNodes[i].y, sysNodeR, BLUE, systemOp);
+  }
+  s += line(sysNodes[0].x, sysNodes[0].y, sysNodes[2].x, sysNodes[2].y, BLUE, 8, systemOp);
+  s += line(sysNodes[1].x, sysNodes[1].y, sysNodes[2].x, sysNodes[2].y, BLUE, 8, systemOp);
+  s += line(sysNodes[2].x, sysNodes[2].y, sysNodes[3].x, sysNodes[3].y, BLUE, 8, systemOp);
+  s += line(sysNodes[2].x, sysNodes[2].y, sysNodes[4].x, sysNodes[4].y, BLUE, 8, systemOp);
+  s += line(sysNodes[0].x, sysNodes[0].y, sysNodes[1].x, sysNodes[1].y, BLUE, 8, systemOp * 0.5);
+  s += line(sysNodes[3].x, sysNodes[3].y, sysNodes[4].x, sysNodes[4].y, BLUE, 8, systemOp * 0.5);
+
+  // Notification ping morphs into alarm bell
+  var notifX = PHONE_X + PHONE_W * 0.4;
+  var notifY = PHONE_Y - PHONE_H * 0.4;
+  var alarmProg = ramp(u, 0.3, 0.6);
+  var alarmOp = lerp(0.3, 1, alarmProg);
+  var alarmR = lerp(NOTIF_R * 0.5, NOTIF_R, alarmProg);
+  var bellColor = lerpColor(DIM, CORAL, alarmProg);
+  s += notificationBubble(notifX, notifY, alarmR, null, bellColor, 8, alarmOp, 'alarm', bellColor);
+
+  return s;
+}
+
+function lerpColor(a, b, amount) {
+    var ah = parseInt(a.replace(/#/g, ''), 16),
+        ar = ah >> 16, ag = (ah & 0x00FF00) >> 8, ab = (ah & 0x0000FF),
+        bh = parseInt(b.replace(/#/g, ''), 16),
+        br = bh >> 16, bg = (bh & 0x00FF00) >> 8, bb = (bh & 0x0000FF),
+        rr = ar + amount * (br - ar),
+        rg = ag + amount * (bg - ag),
+        rb = ab + amount * (bb - ab);
+    return '#' + (((1 << 24) + (rr << 16) + (rg << 8) + rb) | 0).toString(16).slice(1);
+}
+
+/* SCENE 5 (40-50s): TAKE */
+function scene5(u) {
+  var s = '';
+  var zoomOut = lerp(1.0, 0.8, smooth(ramp(u, 0.0, 0.4)));
+  s += '<g ' + camera(zoomOut, 0, 0) + '>';
+
+  // Stick figure overwhelmed
+  s += stickFigure(SF_X, SF_Y, AMBER, 'overwhelmed', 1);
+
+  // Many small coral notification icons
+  var notifPop = ramp(u, 0.1, 0.4);
+  var numNotifs = Math.floor(notifPop * 12); // Max 12 notifications
+  var baseNotifX = PHONE_X + 100;
+  var baseNotifY = PHONE_Y - 100;
+  var notifSize = NOTIF_R * 0.6;
+
+  for (var i = 0; i < numNotifs; i++) {
+    var nx = baseNotifX + (i % 3 - 1) * (notifSize * 2.5) + rnd(i * 3) * 20;
+    var ny = baseNotifY + Math.floor(i / 3) * (notifSize * 2.5) + rnd(i * 5) * 20;
+    s += notificationBubble(nx, ny, notifSize, null, CORAL, 6, 1, 'alarm', CORAL);
+  }
+
+  // Clock appears and spins rapidly
+  var clockOp = ramp(u, 0.4, 0.6);
+  var clockSpin = u * 20 * Math.PI; // Rapid spin
+  var clockX = CX + 200, clockY = CY - 300;
+  var clockR = 80;
+  s += clock(clockX, clockY, clockR, WHITE, 8, AMBER, clockR * 0.6, clockOp);
+  s += line(clockX, clockY, clockX + clockR * 0.6 * Math.sin(clockSpin), clockY - clockR * 0.6 * Math.cos(clockSpin), AMBER, 8, clockOp);
+  s += line(clockX, clockY, clockX + clockR * 0.4 * Math.sin(clockSpin + Math.PI * 0.5), clockY - clockR * 0.4 * Math.cos(clockSpin + Math.PI * 0.5), AMBER, 8, clockOp);
+
+  var clockStop = ramp(u, 0.8, 0.9);
+  if (clockStop > 0) {
+      s += line(clockX, clockY, clockX + clockR * 0.6 * Math.sin(0), clockY - clockR * 0.6 * Math.cos(0), AMBER, 8, clockOp);
+      s += line(clockX, clockY, clockX + clockR * 0.4 * Math.sin(Math.PI * 0.5), clockY - clockR * 0.4 * Math.cos(Math.PI * 0.5), AMBER, 8, clockOp);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+
+  // Stick figure calms, reaches for phone, taps, stands tall
+  var reachProg = ramp(u, 0.0, 0.2);
+  var tapProg = ramp(u, 0.2, 0.4);
+  var empoweredProg = ramp(u, 0.6, 0.9);
+
+  var currentPose = 'overwhelmed';
+  if (reachProg > 0) currentPose = 'reach-phone';
+  if (tapProg > 0) currentPose = 'tap-phone';
+  if (empoweredProg > 0) currentPose = 'empowered';
+
+  var sfColor = lerp(AMBER, AMBER, empoweredProg); // No dulling, just brightens if it was dull
+  s += stickFigure(SF_X, SF_Y, sfColor, currentPose, 1);
+
+  // Phone simplifies back to original icon
+  var phoneSimplify = ramp(u, 0.0, 0.4);
+  var systemOp = lerp(1, 0, phoneSimplify);
+  var phoneOp = lerp(0, 1, phoneSimplify);
+
+  var sysNodeR = 20;
+  var sysNodes = [
+    {x: PHONE_X - 80, y: PHONE_Y - 60},
+    {x: PHONE_X + 80, y: PHONE_Y - 60},
+    {x: PHONE_X, y: PHONE_Y},
+    {x: PHONE_X - 80, y: PHONE_Y + 60},
+    {x: PHONE_X + 80, y: PHONE_Y + 60},
+  ];
+  for (var i = 0; i < sysNodes.length; i++) {
+    s += dot(sysNodes[i].x, sysNodes[i].y, sysNodeR, BLUE, systemOp);
+  }
+  s += line(sysNodes[0].x, sysNodes[0].y, sysNodes[2].x, sysNodes[2].y, BLUE, 8, systemOp);
+  s += line(sysNodes[1].x, sysNodes[1].y, sysNodes[2].x, sysNodes[2].y, BLUE, 8, systemOp);
+  s += line(sysNodes[2].x, sysNodes[2].y, sysNodes[3].x, sysNodes[3].y, BLUE, 8, systemOp);
+  s += line(sysNodes[2].x, sysNodes[2].y, sysNodes[4].x, sysNodes[4].y, BLUE, 8, systemOp);
+
+  s += phone(PHONE_X, PHONE_Y, PHONE_W, PHONE_H, PHONE_RAD, null, WHITE, 8, phoneOp);
+
+  // All small notification icons disappear
+  var notifClear = ramp(u, 0.4, 0.6);
+  var notifOp = lerp(1, 0, notifClear);
+  var notifSize = NOTIF_R * 0.6;
+  var baseNotifX = PHONE_X + 100;
+  var baseNotifY = PHONE_Y - 100;
+  for (var i = 0; i < 12; i++) {
+    var nx = baseNotifX + (i % 3 - 1) * (notifSize * 2.5) + rnd(i * 3) * 20;
+    var ny = baseNotifY + Math.floor(i / 3) * (notifSize * 2.5) + rnd(i * 5) * 20;
+    s += notificationBubble(nx, ny, notifSize, null, CORAL, 6, notifOp, 'alarm', CORAL);
+  }
+
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
