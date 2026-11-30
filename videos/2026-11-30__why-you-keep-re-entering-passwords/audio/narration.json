@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You're in the flow, then BAM! \"Re-enter your password.\" Didn't you just type it? This constant re-authentication is frustrating.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "From banking to social media, you wish your devices would just remember you permanently. Why the repeated friction?",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You might blame bad design, or a system that doesn't trust you. Surely, a simple \"remember me forever\" option fixes everything, right?",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "Not an oversight. Every login creates a temporary \"session token\" with a strict expiry. This invisible timer protects from automated attacks.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "If a hacker gains your device, an expired token means they can't instantly access everything. They're forced to re-authenticate, buying you critical time.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "So, those frequent prompts aren't meant to annoy. They're a small, vital barrier. You're trading convenience for crucial digital protection.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

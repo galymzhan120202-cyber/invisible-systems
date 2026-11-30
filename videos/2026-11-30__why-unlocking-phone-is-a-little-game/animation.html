@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Unlocking Your Phone Is A Little Game</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;           // platform-safe vertical band
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue  -> system / rule
+var AMBER = "#F2A93B";              // warm amber   -> YOU / what you want
+var CORAL = "#FF5B5B";              // coral red    -> naive / wrong model
+
+var DUR = 60;
+window.__duration = DUR;
+
+// Scene-specific constants
+var PHONE_W = 400;
+var PHONE_H = 700;
+var STICK_H = 200; // Stick figure height
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+// Helper to get a point along a quadratic bezier path
+// Assumes path d is "M x1 y1 Q cx cy x2 y2"
+function pathPoint(d, t) {
+  let parts = d.split(' ');
+  let x1 = parseFloat(parts[1]), y1 = parseFloat(parts[2]);
+  let cx = parseFloat(parts[4]), cy = parseFloat(parts[5]);
+  let x2 = parseFloat(parts[6]), y2 = parseFloat(parts[7]);
+
+  let x = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * cx + t * t * x2;
+  let y = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * cy + t * t * y2;
+  return { x: x, y: y };
+}
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* ---------- custom elements ---------- */
+
+// Phone builder: body, screen, and optional lock icon
+function phone(x, y, w, h, bodyCol, bodySW, screenCol, lockOp) {
+  let g = '';
+  // Body
+  g += rrectStroke(x, y, w, h, 40, bodyCol, bodySW);
+  // Screen
+  g += rrect(x, y - h * 0.05, w * 0.8, h * 0.8, 20, screenCol);
+  // Lock icon
+  if (lockOp > 0) {
+    let lockX = x, lockY = y - h * 0.05;
+    g += line(lockX, lockY - 20, lockX, lockY + 10, WHITE, 8, lockOp); // Body of lock
+    g += pathTag("M " + (lockX - 15) + " " + (lockY - 20) + " A 15 15 0 0 1 " + (lockX + 15) + " " + (lockY - 20), WHITE, 8, lockOp); // Shackle
+  }
+  return g;
+}
+
+// Stick figure hand builder
+function stickHand(x, y, size, angle, col, op) {
+  let g = '';
+  // Palm
+  g += rrect(x, y, size * 0.8, size * 0.6, size * 0.2, col, op);
+  // Fingers (simplified)
+  let fingerLen = size * 0.5;
+  let fingerWidth = size * 0.08;
+  let f1x = x + size * 0.2, f1y = y - size * 0.3;
+  let f2x = x + size * 0.05, f2y = y - size * 0.35;
+  let f3x = x - size * 0.1, f3y = y - size * 0.3;
+  g += line(f1x, f1y, f1x, f1y - fingerLen, col, fingerWidth, op);
+  g += line(f2x, f2y, f2x, f2y - fingerLen, col, fingerWidth, op);
+  g += line(f3x, f3y, f3x, f3y - fingerLen, col, fingerWidth, op);
+  return '<g transform="rotate(' + angle + ' ' + x + ' ' + y + ')">' + g + '</g>';
+}
+
+// Minimal input field (e.g., a line for a swipe pattern)
+function inputField(x, y, w, h, col, sw, op) {
+  let g = '';
+  g += line(x - w / 2, y, x + w / 2, y, col, sw, op);
+  return g;
+}
+
+// Stick figure builder
+function stickFigure(x, y, h, col, op, tilt) {
+  let g = '';
+  let headR = h * 0.1;
+  let bodyLen = h * 0.4;
+  let armLen = h * 0.25;
+  let legLen = h * 0.3;
+
+  g += dot(x, y - h / 2 + headR, headR, col, op); // Head
+  g += line(x, y - h / 2 + headR * 2, x, y - h / 2 + headR * 2 + bodyLen, col, 8, op); // Body
+  g += line(x, y - h / 2 + headR * 2.5, x - armLen, y - h / 2 + headR * 2.5 + armLen * 0.5, col, 8, op); // Arm 1
+  g += line(x, y - h / 2 + headR * 2.5, x + armLen, y - h / 2 + headR * 2.5 + armLen * 0.5, col, 8, op); // Arm 2
+  g += line(x, y - h / 2 + headR * 2 + bodyLen, x - legLen * 0.5, y - h / 2 + headR * 2 + bodyLen + legLen, col, 8, op); // Leg 1
+  g += line(x, y - h / 2 + headR * 2 + bodyLen, x + legLen * 0.5, y - h / 2 + headR * 2 + bodyLen + legLen, col, 8, op); // Leg 2
+  return '<g transform="rotate(' + tilt + ' ' + x + ' ' + (y - h / 2 + headR) + ')">' + g + '</g>';
+}
+
+// Question mark icon
+function questionMark(x, y, size, col, sw, op) {
+  let d = "M " + x + " " + (y - size * 0.5) +
+          " A " + (size * 0.25) + " " + (size * 0.25) + " 0 1 1 " + (x + size * 0.25) + " " + (y - size * 0.25) +
+          " L " + (x + size * 0.25) + " " + (y + size * 0.1) +
+          " M " + x + " " + (y + size * 0.3);
+  return pathTag(d, col, sw, op);
+}
+
+// Gears/cogs
+function gear(x, y, r, teeth, angle, col, sw, op) {
+  let g = '';
+  for (let i = 0; i < teeth; i++) {
+    let a1 = (i / teeth) * Math.PI * 2 + angle;
+    let a2 = ((i + 0.5) / teeth) * Math.PI * 2 + angle;
+    g += "M " + (x + Math.cos(a1) * r) + " " + (y + Math.sin(a1) * r) +
+         " L " + (x + Math.cos(a1) * r * 0.8) + " " + (y + Math.sin(a1) * r * 0.8) +
+         " L " + (x + Math.cos(a2) * r * 0.8) + " " + (y + Math.sin(a2) * r * 0.8) +
+         " L " + (x + Math.cos(a2) * r) + " " + (y + Math.sin(a2) * r);
+  }
+  return '<path d="' + g + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" stroke-linejoin="round" opacity="' + op + '"/>';
+}
+
+// Unlocked icon (open lock)
+function unlockedIcon(x, y, size, col, sw, op) {
+  let g = '';
+  g += line(x, y - 20, x, y + 10, col, sw, op); // Body of lock
+  g += pathTag("M " + (x - 15) + " " + (y - 20) + " A 15 15 0 0 0 " + (x + 15) + " " + (y - 30), col, sw, op); // Open shackle
+  return g;
+}
+
+// Lightbulb icon
+function lightbulb(x, y, size, col, sw, op) {
+  let g = '';
+  g += ring(x, y, size * 0.4, col, sw, op); // Bulb top
+  g += line(x - size * 0.2, y + size * 0.3, x + size * 0.2, y + size * 0.3, col, sw, op); // Base
+  g += line(x - size * 0.15, y + size * 0.4, x + size * 0.15, y + size * 0.4, col, sw, op);
+  g += line(x - size * 0.1, y + size * 0.5, x + size * 0.1, y + size * 0.5, col, sw, op);
+  return g;
+}
+
+// Simplified brain icon
+function brain(x, y, size, col, sw, op) {
+  let d = "M " + (x - size * 0.5) + " " + y +
+          " Q " + (x - size * 0.7) + " " + (y - size * 0.5) + " " + x + " " + (y - size * 0.6) +
+          " Q " + (x + size * 0.7) + " " + (y - size * 0.5) + " " + (x + size * 0.5) + " " + y +
+          " Q " + (x + size * 0.7) + " " + (y + size * 0.5) + " " + x + " " + (y + size * 0.6) +
+          " Q " + (x - size * 0.7) + " " + (y + size * 0.5) + " " + (x - size * 0.5) + " " + y + " Z";
+  // Add some internal folds
+  d += " M " + (x - size * 0.2) + " " + (y - size * 0.3) + " Q " + (x - size * 0.1) + " " + (y - size * 0.1) + " " + (x + size * 0.1) + " " + (y - size * 0.2);
+  d += " M " + (x + size * 0.2) + " " + (y + size * 0.3) + " Q " + (x + size * 0.1) + " " + (y + size * 0.1) + " " + (x - size * 0.1) + " " + (y + size * 0.2);
+  return pathTag(d, col, sw, op);
+}
+
+// Habit icon (a simple loop/cycle)
+function habitIcon(x, y, size, col, sw, op) {
+  let d = "M " + (x - size * 0.3) + " " + (y - size * 0.1) +
+          " A " + (size * 0.3) + " " + (size * 0.3) + " 0 1 1 " + (x + size * 0.3) + " " + (y - size * 0.1) +
+          " L " + (x + size * 0.3) + " " + (y + size * 0.1) +
+          " A " + (size * 0.3) + " " + (size * 0.3) + " 0 1 1 " + (x - size * 0.3) + " " + (y + size * 0.1) + " Z";
+  return pathTag(d, col, sw, op);
+}
+
+// Feedback arrow (simple curved arrow)
+function feedbackArrow(x1, y1, x2, y2, bendX, bendY, col, sw, op) {
+  let d = "M " + x1 + " " + y1 + " Q " + bendX + " " + bendY + " " + x2 + " " + y2;
+  // Arrow head
+  let headSize = sw * 1.5;
+  let angle = Math.atan2(y2 - bendY, x2 - bendX); // Angle of the end segment
+  d += " M " + x2 + " " + y2 + " L " + (x2 - headSize * Math.cos(angle - Math.PI / 6)) + " " + (y2 - headSize * Math.sin(angle - Math.PI / 6));
+  d += " M " + x2 + " " + y2 + " L " + (x2 - headSize * Math.cos(angle + Math.PI / 6)) + " " + (y2 - headSize * Math.sin(angle + Math.PI / 6));
+  return pathTag(d, col, sw, op);
+}
+
+// Checkmark icon
+function checkmark(x, y, size, col, sw, op) {
+  let d = "M " + (x - size * 0.4) + " " + (y + size * 0.1) +
+          " L " + (x - size * 0.1) + " " + (y + size * 0.4) +
+          " L " + (x + size * 0.4) + " " + (y - size * 0.3);
+  return pathTag(d, col, sw, op);
+}
+
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  let s = '';
+  let handX = lerp(W + 100, CX + PHONE_W / 2 + 80, easeOut(ramp(u, 0, 0.4)));
+  let handY = CY; // Hand Y position is stable
+  let lockOp = ramp(u, 0.4, 0.8); // Lock icon fades in
+
+  s += phone(CX, CY, PHONE_W, PHONE_H, WHITE, 10, '#000000', lockOp);
+  s += stickHand(handX, handY, 120, -10, AMBER, 1); // Hand with slight tilt
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  let s = '';
+  let zoom = lerp(1.0, 1.4, smooth(ramp(u, 0, 0.3))); // Zoom into phone screen
+  let handX = CX + PHONE_W / 2 + 80;
+  let handY = CY;
+  let fingerTapY = lerp(handY - 60, handY - 10, smooth(ramp(u, 0.2, 0.4)));
+  let fingerTapX = lerp(handX - 40, handX - 10, smooth(ramp(u, 0.2, 0.4)));
+  let swipePath = "M " + (CX - 80) + " " + (CY + 40) + " Q " + CX + " " + (CY - 80) + " " + (CX + 80) + " " + (CY + 40);
+  let swipeProgress = ramp(u, 0.5, 0.8);
+
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+  s += phone(CX, CY, PHONE_W, PHONE_H, WHITE, 10, '#000000', 0); // No lock icon
+
+  // Input field appears and fades
+  let inputOp = ramp(u, 0.1, 0.3) * (1 - ramp(u, 0.8, 1.0));
+  s += inputField(CX, CY, PHONE_W * 0.6, 0, WHITE, 8, inputOp);
+
+  // Finger tap/swipe animation
+  let handAngle = lerp(-10, 0, smooth(ramp(u, 0.2, 0.4)));
+  s += stickHand(handX, handY, 120, handAngle, AMBER, 1);
+
+  // Visualizing the swipe
+  if (swipeProgress > 0 && swipeProgress < 1) {
+    let p = pathPoint(swipePath, swipeProgress);
+    s += dot(p.x, p.y, 15, AMBER, ramp(u, 0.5, 0.8) * (1 - ramp(u, 0.8, 1.0)));
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  let s = '';
+  let figX = CX - 300, figY = CY + 200;
+  let qmX = figX + 60, qmY = figY - STICK_H - 40;
+  let auraOp = Math.sin(u * Math.PI * 2) * 0.2 + 0.3; // Pulsing aura
+  let qmOp = ramp(u, 0.1, 0.4) * (1 - ramp(u, 0.7, 1.0)); // Question mark appears and fades
+
+  s += phone(CX + 150, CY, PHONE_W, PHONE_H, WHITE, 10, '#000000', 0); // Phone blank screen
+  s += rrect(CX + 150, CY - PHONE_H * 0.05, PHONE_W * 0.8, PHONE_H * 0.8, 20, CORAL, auraOp * (1 - ramp(u, 0.7, 1.0))); // Coral aura on phone
+
+  s += stickFigure(figX, figY, STICK_H, WHITE, 1, lerp(0, 10, smooth(ramp(u, 0.1, 0.3)))); // Tilted head
+  s += questionMark(qmX, qmY, 60, WHITE, 8, qmOp);
+  s += ring(qmX, qmY + 10, 80, CORAL, 6, auraOp * qmOp); // Aura around question mark
+
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  let s = '';
+  let zoom = lerp(1.0, 1.6, smooth(ramp(u, 0, 0.3))); // Zoom into phone screen
+  let figX = CX - 300, figY = CY + 200;
+  let lbX = figX, lbY = figY - STICK_H - 40;
+  let lbOp = ramp(u, 0.6, 0.9); // Lightbulb illuminates
+
+  s += stickFigure(figX, figY, STICK_H, WHITE, 1, 0); // Stick figure looking at phone
+  s += lightbulb(lbX, lbY, 60, WHITE, 8, lbOp);
+
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+  s += phone(CX, CY, PHONE_W, PHONE_H, WHITE, 10, '#000000', 0); // Phone body
+
+  // Gears animation on screen
+  let gearOp = ramp(u, 0.1, 0.4) * (1 - ramp(u, 0.7, 1.0));
+  let gearAngle1 = u * 360 * 0.8;
+  let gearAngle2 = -u * 360 * 1.2;
+  s += gear(CX - 80, CY - 40, 60, 8, gearAngle1, BLUE, 8, gearOp);
+  s += gear(CX + 80, CY + 40, 60, 8, gearAngle2, BLUE, 8, gearOp);
+  s += gear(CX, CY + 100, 40, 6, gearAngle1 * 1.5, BLUE, 6, gearOp * 0.7);
+
+  // Unlocked icon appears
+  let unlockedOp = ramp(u, 0.7, 1.0);
+  s += unlockedIcon(CX, CY - PHONE_H * 0.05, 60, WHITE, 8, unlockedOp);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  let s = '';
+  let phoneScale = lerp(1.0, 0.4, smooth(u));
+  let phoneY = lerp(CY, BOT + 100, smooth(u)); // Phone recedes to background
+  let brainX = CX, brainY = CY - 100;
+  let habitX = CX, habitY = CY + 400;
+
+  s += '<g ' + camera(phoneScale, 0, phoneY - CY) + '>';
+  s += phone(CX, CY, PHONE_W, PHONE_H, WHITE, 10, '#000000', 0);
+  s += unlockedIcon(CX, CY - PHONE_H * 0.05, 60, WHITE, 8, 1); // Phone is unlocked
+  s += '</g>';
+
+  let brainOp = ramp(u, 0.1, 0.4);
+  s += brain(brainX, brainY, 200, WHITE, 10, brainOp);
+  s += habitIcon(habitX, habitY, 100, WHITE, 8, brainOp);
+
+  // Feedback loops
+  let loopStrength = smooth(ramp(u, 0.3, 0.8));
+  let arrowOp = loopStrength;
+  let arrowSW = lerp(4, 12, loopStrength);
+
+  s += feedbackArrow(brainX - 100, brainY + 50, habitX - 50, habitY - 50, brainX - 250, CY + 150, BLUE, arrowSW, arrowOp);
+  s += feedbackArrow(habitX + 50, habitY - 50, brainX + 100, brainY + 50, habitX + 250, CY + 150, BLUE, arrowSW, arrowOp);
+
+  // Small dots indicating continuous feedback
+  let dotCount = 5;
+  for (let i = 0; i < dotCount; i++) {
+    let p = (u * 0.8 + i / dotCount) % 1;
+    let arrow1Point = pathPoint("M " + (brainX - 100) + " " + (brainY + 50) + " Q " + (brainX - 250) + " " + (CY + 150) + " " + (habitX - 50) + " " + (habitY - 50), p);
+    s += dot(arrow1Point.x, arrow1Point.y, 10, BLUE, arrowOp * (1 - p));
+    let arrow2Point = pathPoint("M " + (habitX + 50) + " " + (habitY - 50) + " Q " + (habitX + 250) + " " + (CY + 150) + " " + (brainX + 100) + " " + (brainY + 50), p);
+    s += dot(arrow2Point.x, arrow2Point.y, 10, BLUE, arrowOp * (1 - p));
+  }
+
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  let s = '';
+  let figX = CX - 300, figY = CY + 200;
+  let handX = lerp(CX + PHONE_W / 2 + 80, CX + PHONE_W / 2 + 60, smooth(ramp(u, 0.1, 0.3)));
+  let handY = lerp(CY, CY - 20, smooth(ramp(u, 0.1, 0.3)));
+  let handAngle = lerp(-10, 0, smooth(ramp(u, 0.1, 0.3)));
+  let phoneUnlockU = ramp(u, 0.4, 0.6);
+
+  s += phone(CX + 150, CY, PHONE_W, PHONE_H, WHITE, 10, '#000000', 0); // Phone body, screen black initially
+
+  // Phone screen changes to unlocked with checkmark
+  let screenFill = lerp('#000000', BLUE, phoneUnlockU);
+  let checkmarkOp = ramp(u, 0.6, 0.8);
+  s += rrect(CX + 150, CY - PHONE_H * 0.05, PHONE_W * 0.8, PHONE_H * 0.8, 20, screenFill);
+  s += checkmark(CX + 150, CY - PHONE_H * 0.05, 80, WHITE, 10, checkmarkOp);
+
+  // Stick figure with amber glow
+  let glowOp = Math.sin(u * Math.PI * 3) * 0.1 + 0.2; // Gentle pulse
+  s += stickFigure(figX, figY, STICK_H, AMBER, 1, 0);
+  s += ring(figX, figY - STICK_H / 2, STICK_H * 0.6, AMBER, 12, glowOp); // Amber glow around figure
+
+  s += stickHand(handX, handY, 120, handAngle, AMBER, 1);
+
+  // Stick figure nods knowingly
+  let headTilt = lerp(0, -15, smooth(ramp(u, 0.7, 0.9)));
+  s += '<g transform="rotate(' + headTilt + ' ' + figX + ' ' + (figY - STICK_H / 2 + STICK_H * 0.1) + ')">';
+  s += dot(figX, figY - STICK_H / 2 + STICK_H * 0.1, STICK_H * 0.1, AMBER, 1); // Head
+  s += '</g>';
+  
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why You Always Get Stuck Behind a Slow Walker</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;           // platform-safe vertical band (~8%)
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey for secondary figures
+var BLUE  = "#4C86F0";              // signal blue  -> the system / flow
+var AMBER = "#F2A93B";              // warm amber   -> YOU / what you want
+var CORAL = "#FF5B5B";              // coral red    -> frustration / blockage
+
+var DUR = 60;
+window.__duration = DUR;
+
+// Stick figure dimensions
+var SF_HEAD_R = 30;
+var SF_BODY_H = 80;
+var SF_LIMB_L = 60;
+var SF_STROKE = 8;
+
+// Path dimensions
+var PATH_W = 280;
+var PATH_Y_TOP = TOP + 100;
+var PATH_Y_BOT = BOT - 100;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op, fill) {
+  return '<path d="' + d + '" fill="' + (fill || 'none') + '" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+// Stick figure builder
+// x, y = center of body
+// pose: 'walk', 'stop', 'look_left', 'look_right', 'frustrated'
+function stickFigure(x, y, col, scale, op, pose) {
+  op = (op == null ? 1 : op);
+  scale = (scale == null ? 1 : scale);
+  var g = '<g opacity="' + op + '" transform="translate(' + x + ' ' + y + ') scale(' + scale + ')">';
+
+  var headY = -SF_BODY_H / 2 - SF_HEAD_R;
+  g += dot(0, headY, SF_HEAD_R, col); // Head
+
+  // Body
+  g += line(0, -SF_BODY_H / 2, 0, SF_BODY_H / 2, col, SF_STROKE);
+
+  var armY = -SF_BODY_H / 2 + SF_STROKE;
+  var legY = SF_BODY_H / 2;
+
+  if (pose === 'walk' || pose === 'look_left' || pose === 'look_right') {
+    // Arms slightly bent for walking
+    g += line(-SF_STROKE/2, armY, -SF_LIMB_L * 0.6 - SF_STROKE/2, armY + SF_LIMB_L * 0.4, col, SF_STROKE); // Left arm back
+    g += line(SF_STROKE/2, armY, SF_LIMB_L * 0.6 + SF_STROKE/2, armY + SF_LIMB_L * 0.4, col, SF_STROKE); // Right arm forward
+    // Legs bent for walking
+    g += line(-SF_STROKE/2, legY, -SF_LIMB_L * 0.5 - SF_STROKE/2, legY + SF_LIMB_L * 0.8, col, SF_STROKE); // Left leg back
+    g += line(SF_STROKE/2, legY, SF_LIMB_L * 0.5 + SF_STROKE/2, legY + SF_LIMB_L * 0.8, col, SF_STROKE); // Right leg forward
+  } else if (pose === 'stop' || pose === 'frustrated') {
+    // Arms straight down
+    g += line(-SF_STROKE/2, armY, -SF_STROKE/2, armY + SF_LIMB_L * 0.8, col, SF_STROKE); // Left arm
+    g += line(SF_STROKE/2, armY, SF_STROKE/2, armY + SF_LIMB_L * 0.8, col, SF_STROKE); // Right arm
+    // Legs straight down
+    g += line(-SF_STROKE/2, legY, -SF_STROKE/2, legY + SF_LIMB_L, col, SF_STROKE); // Left leg
+    g += line(SF_STROKE/2, legY, SF_STROKE/2, legY + SF_LIMB_L, col, SF_STROKE); // Right leg
+  }
+
+  // Gaze / expression
+  if (pose === 'frustrated') {
+      g += line(-SF_HEAD_R * 0.4, headY - SF_HEAD_R * 0.2, -SF_HEAD_R * 0.1, headY - SF_HEAD_R * 0.4, col, SF_STROKE * 0.7);
+      g += line(SF_HEAD_R * 0.4, headY - SF_HEAD_R * 0.2, SF_HEAD_R * 0.1, headY - SF_HEAD_R * 0.4, col, SF_STROKE * 0.7);
+  } else if (pose === 'look_left') {
+      g += line(0, headY, -SF_HEAD_R * 0.6, headY - SF_HEAD_R * 0.4, col, SF_STROKE * 0.7);
+  } else if (pose === 'look_right') {
+      g += line(0, headY, SF_HEAD_R * 0.6, headY - SF_HEAD_R * 0.4, col, SF_STROKE * 0.7);
+  }
+
+  g += '</g>';
+  return g;
+}
+
+// Path background, can be a simple rounded rectangle or two lines
+function mainPath(centerX, width, y1, y2, col, sw, op, rad) {
+  if (rad > 0) {
+    return rrect(centerX, (y1 + y2) / 2, width, y2 - y1, rad, col, op);
+  } else {
+    return line(centerX - width / 2, y1, centerX - width / 2, y2, col, sw, op) +
+           line(centerX + width / 2, y1, centerX + width / 2, y2, col, sw, op);
+  }
+}
+
+// Simple arrow path
+function arrow(x, y, size, col, op, angle) { // angle in degrees
+  var h = size / 2, w = size / 3;
+  var d = "M " + (-w) + " " + h + " L 0 " + (-h) + " L " + w + " " + h;
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + SF_STROKE +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) +
+         '" transform="translate(' + x + ' ' + y + ') rotate(' + angle + ')"/>';
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+// YOU's starting X in scene 1
+var YOU_START_X = 200;
+var YOU_END_X = 880;
+var YOU_Y_POS = CY + 100; // Adjusted for stick figure base
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var youX = lerp(YOU_START_X, YOU_END_X, easeOut(u));
+  var bob = Math.sin(u * Math.PI * 4) * 8; // Walking bob
+  var pathWidth = lerp(PATH_W * 0.8, PATH_W, smooth(u));
+
+  s += mainPath(CX, pathWidth, PATH_Y_TOP, PATH_Y_BOT, WHITE, 10, 0.8, 30);
+  s += stickFigure(youX, YOU_Y_POS + bob, AMBER, 1, 1, 'walk');
+
+  // Subtle chevrons ahead of YOU, indicating desire for progress
+  for (var i = 0; i < 3; i++) {
+    var cp = (u * 0.8 + i / 3) % 1;
+    var chevY = YOU_Y_POS - 180 - cp * 200;
+    if (chevY > PATH_Y_TOP && chevY < PATH_Y_BOT) {
+      s += arrow(youX, chevY, 40, AMBER, (1 - cp) * 0.6, 0); // pointing up
+    }
+  }
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  var youX = YOU_END_X;
+  var slowWalkerX = YOU_END_X + 100;
+  var slowWalkerY = YOU_Y_POS;
+
+  var zoom = ramp(u, 0.1, 0.4);
+  var cameraScale = lerp(1, 1.2, smooth(zoom));
+  var cameraY = lerp(0, -50, smooth(zoom)); // Shift camera up slightly to center the figures
+
+  s += '<g ' + camera(cameraScale, 0, cameraY) + '>';
+  s += mainPath(CX, PATH_W, PATH_Y_TOP, PATH_Y_BOT, WHITE, 10, 0.8, 30);
+
+  // YOU approaches and stops
+  var approach = ramp(u, 0, 0.2);
+  var youCurrentX = lerp(YOU_END_X, slowWalkerX - 120, approach);
+  s += stickFigure(youCurrentX, YOU_Y_POS, AMBER, 1, 1, approach < 0.9 ? 'walk' : 'stop');
+
+  // Slow walker ahead
+  var slowWalkerMotion = Math.sin(u * Math.PI * 2) * 3; // Subtle bob
+  s += stickFigure(slowWalkerX, slowWalkerY + slowWalkerMotion, WHITE, 1, 1, 'walk');
+
+  // Highlight the gap/blockage
+  var highlightOp = pulse(u, 0.5, 0.3) * 0.8;
+  s += rrect((youCurrentX + slowWalkerX) / 2, YOU_Y_POS, slowWalkerX - youCurrentX - 40, 200, 20, CORAL, highlightOp);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  var youX = YOU_END_X - 100; // YOU's base X for maneuvering
+  var youY = YOU_Y_POS;
+
+  var pathWidth = PATH_W;
+  s += mainPath(CX, pathWidth, PATH_Y_TOP, PATH_Y_BOT, WHITE, 10, 0.8, 30);
+
+  // YOU tries to weave
+  var weavePhase = u * 2 * Math.PI;
+  var weaveDist = 60;
+  var weaveX = youX + Math.sin(weavePhase) * weaveDist * ramp(u, 0.1, 0.7);
+  var weaveY = youY + Math.cos(weavePhase * 0.5) * 10;
+  var youPose = 'stop';
+  if (u > 0.1 && u < 0.8) {
+    youPose = Math.sin(weavePhase) > 0 ? 'look_right' : 'look_left';
+  }
+  s += stickFigure(weaveX, weaveY, AMBER, 1, 1, youPose);
+
+  // More slow walkers appear, forming a scattered line
+  var numObstacles = 5;
+  var obstacleSpacing = 240;
+  var pathLeft = CX - pathWidth / 2;
+  var pathRight = CX + pathWidth / 2;
+
+  for (var i = 0; i < numObstacles; i++) {
+    var baseObstacleY = YOU_Y_POS - 200 - i * obstacleSpacing;
+    var obstacleXOffset = (rnd(i) - 0.5) * (pathWidth - 100);
+    var obstacleX = CX + obstacleXOffset;
+    var obstacleY = baseObstacleY - u * 50; // Slowly drifting down
+
+    // Wrap obstacles around the path
+    while (obstacleY < PATH_Y_TOP - 100) obstacleY += (PATH_Y_BOT - PATH_Y_TOP + 200);
+    while (obstacleY > PATH_Y_BOT + 100) obstacleY -= (PATH_Y_BOT - PATH_Y_TOP + 200);
+
+    // Obstacle appears gradually
+    var obstacleOp = ramp(u, i * 0.1, i * 0.1 + 0.3);
+
+    if (obstacleY > PATH_Y_TOP && obstacleY < PATH_Y_BOT) {
+      s += stickFigure(obstacleX, obstacleY, WHITE, 1, obstacleOp, 'walk');
+
+      // Coral red blockage highlights
+      var blockageOp = pulse(u + i * 0.15, 0.5, 0.4) * 0.6;
+      var blockageWidth = 120;
+      var blockageHeight = 180;
+      if (blockageOp > 0.05) {
+        s += rrect(obstacleX, obstacleY, blockageWidth, blockageHeight, 15, CORAL, blockageOp);
+      }
+    }
+  }
+
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  var pathWidth = lerp(PATH_W, PATH_W * 0.6, smooth(u));
+  var pathRadius = lerp(30, 10, smooth(u));
+  var pathYShift = lerp(0, 200, smooth(u)); // Shift path down slightly for top-down view
+
+  // Path as a large, slightly transparent blue background
+  s += rrect(CX, CY + pathYShift, pathWidth + 100, PATH_Y_BOT - PATH_Y_TOP + 200, pathRadius + 10, BLUE, 0.15);
+  s += mainPath(CX, pathWidth, PATH_Y_TOP, PATH_Y_BOT, WHITE, 10, 0.3, pathRadius); // Faded path outline
+
+  // YOU as an amber dot
+  var youDotX = CX;
+  var youDotY = lerp(PATH_Y_BOT - 100, PATH_Y_TOP + 100, easeOut(u));
+  s += dot(youDotX, youDotY, SF_HEAD_R * 0.8, AMBER, 1);
+
+  // Other people as white dots
+  var numOthers = 12;
+  var dotRadius = SF_HEAD_R * 0.6;
+  var speedMultiplier = lerp(1, 4, smooth(ramp(u, 0.4, 0.8))); // YOU speeds up relative to others
+
+  for (var i = 0; i < numOthers; i++) {
+    var baseDotY = PATH_Y_BOT - 50 - i * 180;
+    var dotXOffset = (rnd(i) - 0.5) * (pathWidth - dotRadius * 2);
+    var currentDotX = CX + dotXOffset;
+
+    // Slower dots
+    var slowSpeed = lerp(0.05, 0.02, rnd(i + 10)); // Varying slow speeds
+    var currentDotY = baseDotY - u * (PATH_Y_BOT - PATH_Y_TOP) * slowSpeed;
+    while (currentDotY < PATH_Y_TOP - 50) currentDotY += (PATH_Y_BOT - PATH_Y_TOP + 100);
+
+    // Fast dots (passed quickly)
+    var fastSpeed = lerp(0.15, 0.25, rnd(i + 20));
+    var fastDotY = baseDotY - u * (PATH_Y_BOT - PATH_Y_TOP) * fastSpeed * speedMultiplier;
+    while (fastDotY < PATH_Y_TOP - 50) fastDotY += (PATH_Y_BOT - PATH_Y_TOP + 100);
+
+    // Render slow dots
+    s += dot(currentDotX, currentDotY, dotRadius, WHITE, 0.8);
+
+    // Render fast dots (less frequent, less visible)
+    if (i % 3 === 0) {
+      s += dot(CX + (dotXOffset * 0.5), fastDotY, dotRadius * 0.7, DIM, 0.4);
+    }
+
+    // Signal blue trails for interaction with slow dots
+    var interactionDist = 100;
+    if (youDotY < currentDotY + interactionDist && youDotY > currentDotY - interactionDist) {
+      var trailOp = pulse(youDotY, currentDotY, interactionDist) * 0.6;
+      var trailLength = lerp(0, 100, trailOp);
+      s += line(youDotX, youDotY, youDotX, youDotY + trailLength, BLUE, 10, trailOp);
+    }
+  }
+
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  var youX = CX + 200;
+  var youY = YOU_Y_POS - 100;
+
+  s += mainPath(CX, PATH_W, PATH_Y_TOP, PATH_Y_BOT, WHITE, 10, 0.3, 30); // Faded path
+
+  s += stickFigure(youX, youY, AMBER, 1, 1, 'frustrated');
+
+  // Coral red "frustration" stack
+  var stackX = youX - 200;
+  var stackBaseY = BOT - 200;
+  var numFrustrationBlocks = 8;
+  var blockHeight = 60;
+  var blockWidth = 140;
+
+  var fillProgress = smooth(ramp(u, 0.1, 0.8));
+  var stackedBlocks = Math.floor(fillProgress * numFrustrationBlocks);
+
+  for (var i = 0; i < numFrustrationBlocks; i++) {
+    var blockY = stackBaseY - i * blockHeight;
+    if (i < stackedBlocks) {
+      s += rrect(stackX, blockY, blockWidth, blockHeight - 10, 10, CORAL, 0.9);
+    } else if (i === stackedBlocks && fillProgress > 0) {
+      // Animate the current block filling up
+      var currentBlockFill = (fillProgress * numFrustrationBlocks) - stackedBlocks;
+      var currentBlockY = blockY + (1 - currentBlockFill) * blockHeight / 2;
+      s += rrect(stackX, currentBlockY, blockWidth, (blockHeight - 10) * currentBlockFill, 10, CORAL, 0.9);
+    }
+  }
+  s += rrectStroke(stackX, stackBaseY - numFrustrationBlocks * blockHeight / 2, blockWidth + 20, numFrustrationBlocks * blockHeight + 20, 15, CORAL, 3, 0.5);
+
+
+  // Fleeting white flashes for unnoticed fast overtakes
+  var numFlashes = 4;
+  for (var i = 0; i < numFlashes; i++) {
+    var flashPhase = (u * 1.5 + rnd(i) * 0.5) % 1;
+    var flashX = CX + lerp(-PATH_W / 2, PATH_W / 2, rnd(i + 10));
+    var flashY = lerp(PATH_Y_BOT, PATH_Y_TOP, flashPhase);
+    var flashOp = pulse(flashPhase, 0.5, 0.2) * 0.7;
+    if (flashOp > 0.05) {
+      s += rrect(flashX, flashY, 80, 20, 5, WHITE, flashOp);
+    }
+  }
+
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  var youX = lerp(CX + 200, CX, smooth(u));
+  var youY = lerp(YOU_Y_POS - 100, YOU_Y_POS, smooth(u));
+
+  s += mainPath(CX, PATH_W, PATH_Y_TOP, PATH_Y_BOT, WHITE, 10, 0.8, 30);
+
+  s += stickFigure(youX, youY, AMBER, 1, 1, 'walk');
+
+  // Path with subtle signal blue currents/arrows
+  var numArrows = 6;
+  var arrowSize = 40;
+  var flowOp = smooth(ramp(u, 0.2, 0.8)) * 0.7;
+
+  for (var i = 0; i < numArrows; i++) {
+    var arrowPhase = (u * 0.8 + rnd(i) * 0.6) % 1;
+    var arrowY = lerp(PATH_Y_BOT - 50, PATH_Y_TOP + 50, arrowPhase);
+    var arrowXOffset = (rnd(i + 10) - 0.5) * (PATH_W - arrowSize * 1.5);
+    var arrowX = CX + arrowXOffset;
+
+    // Main upward flow
+    s += arrow(arrowX, arrowY, arrowSize, BLUE, flowOp, 0);
+
+    // Subtle side currents
+    if (i % 2 === 0) {
+      s += arrow(arrowX - 80, arrowY + 50, arrowSize * 0.7, BLUE, flowOp * 0.4, -45);
+    } else {
+      s += arrow(arrowX + 80, arrowY - 50, arrowSize * 0.7, BLUE, flowOp * 0.4, 45);
+    }
+  }
+
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; } // Ensure final frame is stable
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

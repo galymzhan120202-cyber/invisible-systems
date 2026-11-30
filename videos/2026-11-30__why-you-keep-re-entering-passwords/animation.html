@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why You Keep Re-entering Passwords</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;           // platform-safe vertical band (~8%)
+
+var WHITE = "#FFFFFF";
+var BLACK = "#000000";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue  -> the system / protection
+var AMBER = "#F2A93B";              // warm amber   -> YOU / desire
+var CORAL = "#FF5B5B";              // coral red    -> frustration / threat
+
+var DUR = 60;
+window.__duration = DUR;
+
+// Specific constants for the new animation
+var SCREEN_W = 500;
+var SCREEN_H = 800;
+var SCREEN_X = CX;
+var SCREEN_Y = CY;
+
+var FIGURE_H = 220; // Height of the stick figure
+var FIGURE_W = 100; // Width of the stick figure
+var FIGURE_BASE_Y = BOT - 200; // Base Y position for the figure
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+// Stick figure builder
+function stickFigure(x, y, col, pose, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  var headR = 30;
+  var bodyLen = 80;
+  var armLen = 60;
+  var legLen = 80;
+  var sw = 10;
+
+  // Head
+  g += dot(x, y - headR - bodyLen / 2, headR, col);
+  var headY = y - headR - bodyLen / 2;
+
+  // Body
+  g += line(x, headY + headR, x, headY + headR + bodyLen, col, sw);
+  var bodyBaseY = headY + headR + bodyLen;
+
+  // Pose variations
+  switch (pose) {
+    case 'idle':
+      g += line(x - armLen / 2, bodyBaseY - armLen, x, bodyBaseY - armLen * 0.5, col, sw); // Left arm
+      g += line(x + armLen / 2, bodyBaseY - armLen, x, bodyBaseY - armLen * 0.5, col, sw); // Right arm
+      g += line(x, bodyBaseY, x - legLen / 2, bodyBaseY + legLen, col, sw); // Left leg
+      g += line(x, bodyBaseY, x + legLen / 2, bodyBaseY + legLen, col, sw); // Right leg
+      break;
+    case 'typing':
+      g += line(x, bodyBaseY - bodyLen * 0.6, x - armLen * 0.8, bodyBaseY - bodyLen * 0.2, col, sw); // Left arm bent
+      g += line(x, bodyBaseY - bodyLen * 0.6, x + armLen * 0.8, bodyBaseY - bodyLen * 0.2, col, sw); // Right arm bent
+      g += dot(x - armLen * 0.8, bodyBaseY - bodyLen * 0.2, 8, col); // Left hand
+      g += dot(x + armLen * 0.8, bodyBaseY - bodyLen * 0.2, 8, col); // Right hand
+      g += line(x, bodyBaseY, x - legLen / 2, bodyBaseY + legLen, col, sw); // Left leg
+      g += line(x, bodyBaseY, x + legLen / 2, bodyBaseY + legLen, col, sw); // Right leg
+      break;
+    case 'frustrated':
+      g += line(x, bodyBaseY - bodyLen * 0.6, x - armLen * 0.6, bodyBaseY - bodyLen * 0.8, col, sw); // Left arm up
+      g += line(x, bodyBaseY - bodyLen * 0.6, x + armLen * 0.6, bodyBaseY - bodyLen * 0.8, col, sw); // Right arm up
+      g += line(x - armLen * 0.6, bodyBaseY - bodyLen * 0.8, x - armLen * 0.6 + 20, bodyBaseY - bodyLen * 0.8 + 20, col, sw); // Left hand bent
+      g += line(x + armLen * 0.6, bodyBaseY - bodyLen * 0.8, x + armLen * 0.6 - 20, bodyBaseY - bodyLen * 0.8 + 20, col, sw); // Right hand bent
+      g += line(x, bodyBaseY, x - legLen / 2, bodyBaseY + legLen, col, sw); // Left leg
+      g += line(x, bodyBaseY, x + legLen / 2, bodyBaseY + legLen, col, sw); // Right leg
+      break;
+    case 'observing':
+      g += line(x, bodyBaseY - bodyLen * 0.6, x - armLen * 0.4, bodyBaseY - bodyLen * 0.4, col, sw); // Left arm bent
+      g += line(x, bodyBaseY - bodyLen * 0.6, x + armLen * 0.4, bodyBaseY - bodyLen * 0.4, col, sw); // Right arm bent
+      g += line(x, bodyBaseY, x - legLen / 2, bodyBaseY + legLen, col, sw); // Left leg
+      g += line(x, bodyBaseY, x + legLen / 2, bodyBaseY + legLen, col, sw); // Right leg
+      g += line(x, headY, x + headR * 0.8, headY + headR * 0.4, col, sw * 0.7); // Gaze line
+      break;
+    case 'waiting':
+      g += line(x - armLen * 0.6, bodyBaseY - bodyLen * 0.4, x, bodyBaseY - bodyLen * 0.6, col, sw); // Left arm crossed
+      g += line(x + armLen * 0.6, bodyBaseY - bodyLen * 0.4, x, bodyBaseY - bodyLen * 0.6, col, sw); // Right arm crossed
+      g += line(x, bodyBaseY, x - legLen / 2, bodyBaseY + legLen, col, sw); // Left leg
+      g += line(x, bodyBaseY, x + legLen / 2, bodyBaseY + legLen, col, sw); // Right leg
+      break;
+    case 'drawing':
+      g += line(x, bodyBaseY - bodyLen * 0.6, x - armLen * 0.8, bodyBaseY - bodyLen * 0.2, col, sw); // Left arm bent
+      g += line(x, bodyBaseY - bodyLen * 0.6, x + armLen * 0.8, bodyBaseY - bodyLen * 0.2, col, sw); // Right arm bent
+      g += dot(x + armLen * 0.8, bodyBaseY - bodyLen * 0.2, 8, col); // Right hand for drawing
+      g += line(x, bodyBaseY, x - legLen / 2, bodyBaseY + legLen, col, sw); // Left leg
+      g += line(x, bodyBaseY, x + legLen / 2, bodyBaseY + legLen, col, sw); // Right leg
+      break;
+    case 'confident':
+      g += line(x - armLen * 0.8, bodyBaseY - bodyLen * 0.4, x, bodyBaseY - bodyLen * 0.6, col, sw); // Left arm akimbo
+      g += line(x + armLen * 0.8, bodyBaseY - bodyLen * 0.4, x, bodyBaseY - bodyLen * 0.6, col, sw); // Right arm akimbo
+      g += line(x, bodyBaseY, x - legLen / 2, bodyBaseY + legLen, col, sw); // Left leg
+      g += line(x, bodyBaseY, x + legLen / 2, bodyBaseY + legLen, col, sw); // Right leg
+      break;
+  }
+  g += '</g>';
+  return g;
+}
+
+// Generic screen/gate container
+function screenContainer(x, y, w, h, rad, col, sw, op) {
+  return rrectStroke(x, y, w, h, rad, col, sw, op);
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + Initial Login */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.06, 1.0, smooth(u * 0.9));
+  var driftY = lerp(-24, 0, smooth(u * 0.9));
+  s += '<g ' + camera(scale, 0, driftY) + '>';
+
+  // Screen/Gate (hero element)
+  s += screenContainer(SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H, 40, BLUE, 12, 1);
+
+  // Input field
+  var inputY = SCREEN_Y + 100;
+  s += line(SCREEN_X - SCREEN_W * 0.3, inputY, SCREEN_X + SCREEN_W * 0.3, inputY, WHITE, 8);
+
+  // Typing animation
+  var typingOp = ramp(u, 0.0, 0.2);
+  var typingDots = '';
+  for (var i = 0; i < 3; i++) {
+    var dotPhase = (u * 3 + i / 3) % 1;
+    var dotX = lerp(SCREEN_X - SCREEN_W * 0.25, SCREEN_X + SCREEN_W * 0.25, dotPhase);
+    typingDots += dot(dotX, inputY, 10, WHITE, typingOp * (1 - Math.abs(dotPhase - 0.5) * 2));
+  }
+  s += typingDots;
+
+  // Attempt feedback: brief coral flash
+  var flashOp = pulse(u, 0.5, 0.1);
+  s += rrect(SCREEN_X, SCREEN_Y, SCREEN_W - 20, SCREEN_H - 20, 30, CORAL, flashOp * 0.4);
+  if (flashOp > 0.1) {
+    s += line(SCREEN_X - 60, SCREEN_Y - 60, SCREEN_X + 60, SCREEN_Y + 60, WHITE, 10, flashOp);
+    s += line(SCREEN_X - 60, SCREEN_Y + 60, SCREEN_X + 60, SCREEN_Y - 60, WHITE, 10, flashOp);
+  }
+
+  // Stick figure
+  var figX = CX;
+  var figY = FIGURE_BASE_Y;
+  var figPose = 'idle';
+  if (u < 0.4) figPose = 'typing';
+  else if (u > 0.4 && u < 0.6) figPose = 'frustrated';
+  s += stickFigure(figX, figY, AMBER, figPose, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): The Barrier Tightens */
+function scene2(u) {
+  var s = '';
+  var shake = Math.sin(u * 42) * 3 * pulse(u, 0.18, 0.14);
+  s += '<g ' + camera(1.0, shake, 0) + '>';
+
+  // Screen/Gate morphs into a solid barrier with a lock
+  var barrierH = lerp(8, SCREEN_H * 0.6, smooth(ramp(u, 0.0, 0.3)));
+  var barrierY = SCREEN_Y + 100 - barrierH / 2;
+  s += rrect(SCREEN_X, barrierY, SCREEN_W * 0.6, barrierH, 20, BLUE, 0.8);
+  s += screenContainer(SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H, 40, BLUE, 12, 1);
+
+  // Lock icon appears
+  var lockOp = ramp(u, 0.3, 0.6);
+  var lockY = SCREEN_Y - 100;
+  s += rrectStroke(SCREEN_X, lockY, 80, 60, 10, WHITE, 8, lockOp);
+  s += pathTag("M " + (SCREEN_X - 20) + " " + (lockY - 40) + " A 20 20 0 0 1 " + (SCREEN_X + 20) + " " + (lockY - 40) + " V " + (lockY - 20), WHITE, 8, lockOp);
+
+  // Stick figure tries again, frustrated
+  var figX = CX;
+  var figY = FIGURE_BASE_Y;
+  var pushX = lerp(0, 20, pulse(u, 0.4, 0.1));
+  s += stickFigure(figX - pushX, figY, AMBER, 'frustrated', 1);
+
+  // Coral red "DENIED" feedback
+  var deniedOp = pulse(u, 0.7, 0.15);
+  if (deniedOp > 0.05) {
+    s += rrect(SCREEN_X, SCREEN_Y, SCREEN_W - 20, SCREEN_H - 20, 30, CORAL, deniedOp * 0.4);
+    s += line(SCREEN_X - 80, SCREEN_Y - 80, SCREEN_X + 80, SCREEN_Y + 80, WHITE, 12, deniedOp);
+    s += line(SCREEN_X - 80, SCREEN_Y + 80, SCREEN_X + 80, SCREEN_Y - 80, WHITE, 12, deniedOp);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): Internal Mechanism - Attempts Counter */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Screen/Gate becomes transparent to reveal internal workings
+  s += screenContainer(SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H, 40, BLUE, 12, lerp(1, 0.3, smooth(u)));
+
+  // Coral red blocks stacking up behind the screen
+  var blockCount = 5;
+  var stackProg = smooth(ramp(u, 0.1, 0.8)) * blockCount;
+  var blockW = SCREEN_W * 0.4;
+  var blockH = 60;
+  var blockGap = 10;
+  var stackBaseY = SCREEN_Y + SCREEN_H * 0.3;
+
+  for (var i = 0; i < blockCount; i++) {
+    var blockY = stackBaseY - i * (blockH + blockGap);
+    var blockOp = 0.8;
+    if (i >= Math.floor(stackProg)) {
+      blockOp = clamp(stackProg - i, 0, 1) * 0.8;
+      if (blockOp < 0.05) continue;
+    }
+    s += rrect(SCREEN_X, blockY, blockW, blockH, 10, CORAL, blockOp);
+  }
+
+  // Stick figure observes
+  var figX = CX;
+  var figY = FIGURE_BASE_Y;
+  s += stickFigure(figX, figY, AMBER, 'observing', 1);
+  s += line(figX, figY - FIGURE_H * 0.7, SCREEN_X - SCREEN_W * 0.2, stackBaseY - (Math.floor(stackProg) * (blockH + blockGap)), WHITE, 4, 0.8); // Gaze line to latest block
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): The Timeout / Delay */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Screen/Gate morphs into a timer
+  var timerR = lerp(SCREEN_W / 2, SCREEN_W / 2 * 0.8, smooth(u));
+  var timerY = lerp(SCREEN_Y, CY - 100, smooth(u));
+  s += ring(SCREEN_X, timerY, timerR, BLUE, 12, 1);
+
+  // Timer hand
+  var angle = lerp(-Math.PI / 2, Math.PI * 1.5, smooth(u)); // Sweeps from top (0s) to top (10s)
+  var handX = SCREEN_X + timerR * 0.7 * Math.cos(angle);
+  var handY = timerY + timerR * 0.7 * Math.sin(angle);
+  s += line(SCREEN_X, timerY, handX, handY, WHITE, 8);
+
+  // Small inner dot for pivot
+  s += dot(SCREEN_X, timerY, 15, WHITE, 1);
+
+  // Stick figure waits impatiently
+  var figX = CX;
+  var figY = FIGURE_BASE_Y;
+  var footTap = Math.sin(u * Math.PI * 8) * 8 * ramp(u, 0.2, 0.8);
+  s += stickFigure(figX, figY + footTap, AMBER, 'waiting', 1);
+
+  // Small '...' dots above head for waiting
+  var dotsOp = ramp(u, 0.1, 0.9);
+  s += dot(figX - 30, FIGURE_BASE_Y - FIGURE_H * 0.8, 8, DIM, dotsOp);
+  s += dot(figX, FIGURE_BASE_Y - FIGURE_H * 0.8, 8, DIM, dotsOp);
+  s += dot(figX + 30, FIGURE_BASE_Y - FIGURE_H * 0.8, 8, DIM, dotsOp);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): The Challenge / Verification */
+function scene5(u) {
+  var s = '';
+  var scale = lerp(1.0, 0.9, smooth(u));
+  s += '<g ' + camera(scale, 0, lerp(0, -50, smooth(u))) + '>';
+
+  // Screen/Gate becomes a grid challenge
+  var gridX = SCREEN_X, gridY = SCREEN_Y;
+  var gridW = SCREEN_W * 0.8, gridH = SCREEN_H * 0.7;
+  var cell = 80;
+  var cols = Math.floor(gridW / cell);
+  var rows = Math.floor(gridH / cell);
+  var gridLeft = gridX - gridW / 2;
+  var gridTop = gridY - gridH / 2;
+
+  // Grid lines (blue)
+  for (var i = 0; i <= cols; i++) {
+    s += line(gridLeft + i * cell, gridTop, gridLeft + i * cell, gridTop + gridH, BLUE, 4);
+  }
+  for (var j = 0; j <= rows; j++) {
+    s += line(gridLeft, gridTop + j * cell, gridLeft + gridW, gridTop + j * cell, BLUE, 4);
+  }
+  s += rrectStroke(gridX, gridY, gridW, gridH, 10, BLUE, 12, 1); // Outer frame
+
+  // Amber path drawing animation
+  var pathProg = smooth(ramp(u, 0.2, 0.8));
+  var pathPoints = [
+    {x: gridLeft + cell * 0.5, y: gridTop + cell * 0.5}, // Start top-left
+    {x: gridLeft + cell * 1.5, y: gridTop + cell * 0.5},
+    {x: gridLeft + cell * 1.5, y: gridTop + cell * 1.5},
+    {x: gridLeft + cell * 2.5, y: gridTop + cell * 1.5},
+    {x: gridLeft + cell * 2.5, y: gridTop + cell * 2.5},
+    {x: gridLeft + cell * 3.5, y: gridTop + cell * 2.5},
+    {x: gridLeft + cell * 3.5, y: gridTop + cell * 3.5}
+  ];
+  var pathData = "M " + pathPoints[0].x + " " + pathPoints[0].y;
+
+  for (var i = 1; i < pathPoints.length; i++) {
+    if (pathProg * (pathPoints.length - 1) >= i) {
+      pathData += " L " + pathPoints[i].x + " " + pathPoints[i].y;
+    } else if (pathProg * (pathPoints.length - 1) > i - 1) {
+      var localProg = (pathProg * (pathPoints.length - 1)) - (i - 1);
+      var currentX = lerp(pathPoints[i-1].x, pathPoints[i].x, localProg);
+      var currentY = lerp(pathPoints[i-1].y, pathPoints[i].y, localProg);
+      pathData += " L " + currentX + " " + currentY;
+    }
+  }
+  s += pathTag(pathData, AMBER, 10, 1);
+
+  // Stick figure drawing
+  var figX = CX;
+  var figY = FIGURE_BASE_Y;
+  s += stickFigure(figX, figY, AMBER, 'drawing', 1);
+  // Hand position follows the path
+  var currentPathIndex = Math.floor(pathProg * (pathPoints.length - 1));
+  var handX = pathPoints[currentPathIndex] ? pathPoints[currentPathIndex].x : pathPoints[pathPoints.length-1].x;
+  var handY = pathPoints[currentPathIndex] ? pathPoints[currentPathIndex].y : pathPoints[pathPoints.length-1].y;
+  var handOp = ramp(u, 0.1, 0.8);
+  s += dot(handX + 60, handY + 100, 12, AMBER, handOp); // Visual cue for hand on screen
+
+  // Success pulse
+  var successPulse = pulse(u, 0.9, 0.1);
+  if (successPulse > 0.05) {
+    s += ring(gridX, gridY, gridW / 2 * successPulse, BLUE, 15, successPulse * 0.8);
+    s += pathTag("M " + (gridX - 50) + " " + (gridY + 10) + " L " + (gridX - 10) + " " + (gridY + 50) + " L " + (gridX + 80) + " " + (gridY - 70), WHITE, 12, successPulse); // Checkmark
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): Secure Access / Understanding */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(0.9, 1.0, smooth(clamp(u / 0.7, 0, 1)));
+  s += '<g ' + camera(scale, 0, lerp(-50, 0, smooth(u))) + '>';
+
+  // Screen/Gate opens up to a clear path
+  var gateOpen = smooth(ramp(u, 0.1, 0.5));
+  var gateLeftX = lerp(SCREEN_X - SCREEN_W / 2, SCREEN_X - SCREEN_W / 2 - 150, gateOpen);
+  var gateRightX = lerp(SCREEN_X + SCREEN_W / 2, SCREEN_X + SCREEN_W / 2 + 150, gateOpen);
+
+  s += line(gateLeftX, TOP + 100, gateLeftX, BOT - 100, BLUE, 15, 1);
+  s += line(gateRightX, TOP + 100, gateRightX, BOT - 100, BLUE, 15, 1);
+
+  // A subtle "secure" shield icon
+  var shieldOp = ramp(u, 0.6, 0.9);
+  var shieldY = SCREEN_Y - SCREEN_H / 2 + 80;
+  s += pathTag("M " + SCREEN_X + " " + (shieldY - 50) + " L " + (SCREEN_X + 60) + " " + (shieldY - 20) + " V " + (shieldY + 50) + " L " + SCREEN_X + " " + (shieldY + 80) + " L " + (SCREEN_X - 60) + " " + (shieldY + 50) + " V " + (shieldY - 20) + " Z", BLUE, 10, shieldOp);
+  s += pathTag("M " + (SCREEN_X - 25) + " " + (shieldY + 10) + " L " + (SCREEN_X - 5) + " " + (shieldY + 30) + " L " + (SCREEN_X + 30) + " " + (shieldY - 20), WHITE, 8, shieldOp); // Checkmark on shield
+
+  // Stick figure walks through confidently
+  var figMoveX = lerp(CX, CX, gateOpen); // Figure doesn't move horizontally much
+  var figMoveY = lerp(FIGURE_BASE_Y, FIGURE_BASE_Y - 100, gateOpen); // Figure moves slightly up, through the gate
+  var figPose = 'idle';
+  if (gateOpen > 0.1 && gateOpen < 0.9) figPose = 'confident';
+  else if (gateOpen >= 0.9) figPose = 'confident';
+
+  s += stickFigure(figMoveX, figMoveY, AMBER, figPose, 1);
+
+  // Lightbulb for understanding
+  var bulbOp = ramp(u, 0.7, 1.0);
+  var bulbY = figMoveY - FIGURE_H * 0.8 - 40;
+  s += dot(figMoveX, bulbY, 20, AMBER, bulbOp);
+  s += pathTag("M " + (figMoveX - 10) + " " + (bulbY + 18) + " L " + (figMoveX - 10) + " " + (bulbY + 26) + " M " + (figMoveX) + " " + (bulbY + 18) + " L " + (figMoveX) + " " + (bulbY + 26) + " M " + (figMoveX + 10) + " " + (bulbY + 18) + " L " + (figMoveX + 10) + " " + (bulbY + 26), WHITE, 4, bulbOp); // Filament
+  s += ring(figMoveX, bulbY, 30, WHITE, 5, bulbOp * 0.6); // Glow effect
+  s += ring(figMoveX, bulbY, 45, WHITE, 5, bulbOp * 0.3);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
