@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why QR Codes Are Everywhere Now</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> network / digital link
+var AMBER = "#F2A93B";              // warm amber  -> user / phone camera
+var CORAL = "#FF5B5B";              // coral red   -> manual typing / friction
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Hero element: QR Tile morphing across scenes */
+function qrTile(x, y, size, col, op, detailLevel) {
+  op = (op == null ? 1 : op);
+  var hs = size / 2;
+  var g = '<g opacity="' + op + '">';
+  // outer square
+  g += '<rect x="' + (x - hs) + '" y="' + (y - hs) + '" width="' + size + '" height="' + size + '" rx="12" fill="none" stroke="' + col + '" stroke-width="8"/>';
+  if (detailLevel > 0) {
+    var cornerSize = size * 0.28;
+    // top-left finder
+    g += '<rect x="' + (x - hs + 16) + '" y="' + (y - hs + 16) + '" width="' + cornerSize + '" height="' + cornerSize + '" rx="6" fill="none" stroke="' + col + '" stroke-width="6"/>';
+    g += dot(x - hs + 16 + cornerSize/2, y - hs + 16 + cornerSize/2, cornerSize * 0.25, col);
+    // top-right finder
+    g += '<rect x="' + (x + hs - 16 - cornerSize) + '" y="' + (y - hs + 16) + '" width="' + cornerSize + '" height="' + cornerSize + '" rx="6" fill="none" stroke="' + col + '" stroke-width="6"/>';
+    g += dot(x + hs - 16 - cornerSize/2, y - hs + 16 + cornerSize/2, cornerSize * 0.25, col);
+    // bottom-left finder
+    g += '<rect x="' + (x - hs + 16) + '" y="' + (y + hs - 16 - cornerSize) + '" width="' + cornerSize + '" height="' + cornerSize + '" rx="6" fill="none" stroke="' + col + '" stroke-width="6"/>';
+    g += dot(x - hs + 16 + cornerSize/2, y + hs - 16 - cornerSize/2, cornerSize * 0.25, col);
+  }
+  if (detailLevel > 1) {
+    // data modules / dots
+    for (var i = 0; i < 5; i++) {
+      for (var j = 0; j < 5; j++) {
+        if ((i + j) % 2 === 0 && !(i < 2 && j < 2) && !(i < 2 && j > 2)) {
+          var px = x - hs + 45 + i * 22;
+          var py = y - hs + 45 + j * 22;
+          g += dot(px, py, 6, col);
+        }
+      }
+    }
+  }
+  g += '</g>';
+  return g;
+}
+
+/* stick figure helper */
+function stickFigure(x, y, scale, headCol, bodyCol, pose) {
+  scale = scale || 1;
+  var g = '<g>';
+  var headY = y - 160 * scale;
+  var torsoEndY = y - 60 * scale;
+  
+  // head
+  g += dot(x, headY, 26 * scale, headCol);
+  // torso
+  g += line(x, headY + 26 * scale, x, torsoEndY, bodyCol, 8 * scale);
+  
+  if (pose === 'sitting') {
+    // legs bent at table
+    g += line(x, torsoEndY, x + 60 * scale, torsoEndY, bodyCol, 8 * scale);
+    g += line(x + 60 * scale, torsoEndY, x + 60 * scale, y, bodyCol, 8 * scale);
+    // arms reaching forward to table
+    g += line(x, headY + 50 * scale, x + 70 * scale, headY + 70 * scale, bodyCol, 7 * scale);
+  } else if (pose === 'phone') {
+    // legs standing
+    g += line(x, torsoEndY, x - 30 * scale, y, bodyCol, 8 * scale);
+    g += line(x, torsoEndY, x + 30 * scale, y, bodyCol, 8 * scale);
+    // one arm holding phone up
+    g += line(x, headY + 50 * scale, x - 50 * scale, headY + 20 * scale, bodyCol, 7 * scale);
+    g += line(x - 50 * scale, headY + 20 * scale, x - 20 * scale, headY - 40 * scale, bodyCol, 7 * scale);
+  } else if (pose === 'scratch') {
+    // standing, arm scratching head
+    g += line(x, torsoEndY, x - 30 * scale, y, bodyCol, 8 * scale);
+    g += line(x, torsoEndY, x + 30 * scale, y, bodyCol, 8 * scale);
+    g += line(x, headY + 50 * scale, x + 40 * scale, headY - 20 * scale, bodyCol, 7 * scale);
+  } else {
+    // neutral standing
+    g += line(x, torsoEndY, x - 30 * scale, y, bodyCol, 8 * scale);
+    g += line(x, torsoEndY, x + 30 * scale, y, bodyCol, 8 * scale);
+    g += line(x, headY + 50 * scale, x - 50 * scale, headY + 90 * scale, bodyCol, 7 * scale);
+    g += line(x, headY + 50 * scale, x + 50 * scale, headY + 90 * scale, bodyCol, 7 * scale);
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES (0-10s, 10-20s, 20-30s, 30-40s, 40-50s, 50-60s)
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var zoom = lerp(1.0, 2.2, smooth(u));
+  var ty = lerp(0, 320, smooth(u));
+  var tx = lerp(0, -180, smooth(u));
+  
+  s += '<g ' + camera(zoom, tx, ty) + '>';
+  
+  // Table surface
+  s += '<rect x="140" y="1100" width="800" height="600" rx="30" fill="none" stroke="' + WHITE + '" stroke-width="6" opacity="0.8"/>';
+  s += line(180, 1100, 180, 1700, WHITE, 4, 0.3);
+  s += line(900, 1100, 900, 1700, WHITE, 4, 0.3);
+
+  // Stickman sitting at table
+  s += stickFigure(380, 1100, 1, WHITE, WHITE, 'sitting');
+
+  // Hero QR sticker on the table
+  s += qrTile(680, 1250, 180, WHITE, 0.95, 2);
+
+  // Focus bracket appearing around sticker as zoom progresses
+  if (u > 0.4) {
+    var bOp = ramp(u, 0.4, 0.7);
+    s += rrectStroke(680, 1250, 220, 220, 20, AMBER, 4, bOp);
+    // corner reticles
+    s += line(560, 1130, 600, 1130, AMBER, 6, bOp);
+    s += line(560, 1130, 560, 1170, AMBER, 6, bOp);
+    s += line(800, 1130, 760, 1130, AMBER, 6, bOp);
+    s += line(800, 1130, 800, 1170, AMBER, 6, bOp);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  s += '<g ' + camera(2.2, -180, 320) + '>';
+
+  // Table & sticker base
+  s += '<rect x="140" y="1100" width="800" height="600" rx="30" fill="none" stroke="' + WHITE + '" stroke-width="6" opacity="0.8"/>';
+  s += qrTile(680, 1250, 180, WHITE, 1, 2);
+
+  // Phone descending from top of frame into view
+  var phoneY = lerp(400, 1120, smooth(u));
+  var phoneX = 680;
+  
+  // Phone body (warm amber glow)
+  s += rrect(phoneX, phoneY, 90, 160, 16, AMBER, 0.95);
+  s += rrectStroke(phoneX, phoneY, 110, 180, 22, WHITE, 4, 0.9);
+  // camera lens dot
+  s += dot(phoneX, phoneY - 60, 10, WHITE);
+
+  // Amber light cone shooting down to the QR sticker
+  if (u > 0.25) {
+    var coneOp = ramp(u, 0.25, 0.6);
+    var d = "M " + (phoneX - 30) + " " + (phoneY + 80) + " L " + (680 - 90) + " 1160 L " + (680 + 90) + " 1160 Z";
+    s += '<path d="' + d + '" fill="' + AMBER + '" opacity="' + (0.25 * coneOp) + '"/>';
+    
+    // Scan line bouncing inside QR
+    var scanY = 1250 + Math.sin(u * 25) * 70;
+    s += line(590, scanY, 770, scanY, AMBER, 5, 0.9);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  // Camera pans back out slightly to show stickman scratching head
+  var zoom = lerp(2.2, 1.2, smooth(u));
+  var tx = lerp(-180, -50, smooth(u));
+  var ty = lerp(320, 100, smooth(u));
+
+  s += '<g ' + camera(zoom, tx, ty) + '>';
+
+  // Background environment / table & glowing QR tile
+  s += '<rect x="140" y="1100" width="800" height="600" rx="30" fill="none" stroke="' + WHITE + '" stroke-width="6" opacity="0.8"/>';
+  s += qrTile(680, 1250, 180, BLUE, 1, 2);
+
+  // Stickman standing and scratching head
+  s += stickFigure(380, 1100, 1.1, WHITE, WHITE, 'scratch');
+
+  // Floating old paper booklets (coral red) dissolving
+  for (var i = 0; i < 3; i++) {
+    var bx = 220 + i * 150;
+    var by = 800 - i * 80 - u * 60;
+    var bOp = clamp(1 - u * 1.2 + i * 0.2, 0, 1);
+    
+    if (bOp > 0) {
+      // booklet shape
+      s += rrect(bx, by, 90, 120, 8, CORAL, 0.3 * bOp);
+      s += rrectStroke(bx, by, 90, 120, 8, CORAL, 4, bOp);
+      // lines on booklet
+      s += line(bx - 30, by - 30, bx + 30, by - 30, WHITE, 4, bOp);
+      s += line(bx - 30, by, bx + 30, by, WHITE, 4, bOp);
+      s += line(bx - 30, by + 30, bx + 10, by + 30, WHITE, 4, bOp);
+
+      // Red X mark dissolving them
+      if (u > 0.4) {
+        var xOp = ramp(u, 0.4, 0.7) * bOp;
+        s += line(bx - 35, by - 45, bx + 35, by + 45, CORAL, 8, xOp);
+        s += line(bx + 35, by - 45, bx - 35, by + 45, CORAL, 8, xOp);
+      }
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.2, -50, 100) + '>';
+
+  // Long typing keyboard appearing (coral red)
+  var kx = CX, ky = 1100;
+  var kw = 720, kh = 220;
+  
+  var shatter = smooth(ramp(u, 0.4, 0.7));
+  var kbOp = 1 - shatter;
+
+  if (kbOp > 0) {
+    s += rrect(kx, ky, kw, kh, 20, CORAL, 0.2 * kbOp);
+    s += rrectStroke(kx, ky, kw, kh, 20, CORAL, 6, kbOp);
+    
+    // Key rows
+    for (var r = 0; r < 4; r++) {
+      for (var c = 0; c < 10; c++) {
+        var keyX = kx - kw/2 + 50 + c * 68;
+        var keyY = ky - kh/2 + 35 + r * 50;
+        s += rrect(keyX, keyY, 52, 36, 6, WHITE, 0.8 * kbOp);
+      }
+    }
+    // Finger tapping error indicator
+    var tapPhase = Math.sin(u * 35);
+    if (tapPhase > 0 && u < 0.4) {
+      s += dot(kx + 80, ky - 20, 22, AMBER, 0.9);
+      s += ring(kx + 80, ky - 20, 36, AMBER, 4, 0.8);
+    }
+  }
+
+  // Shards shattering outwards
+  if (shatter > 0) {
+    for (var i = 0; i < 16; i++) {
+      var angle = (i * Math.PI * 2) / 16 + rnd(i);
+      var dist = shatter * 450 * (0.5 + rnd(i + 5) * 0.8);
+      var sx = kx + Math.cos(angle) * dist;
+      var sy = ky + Math.sin(angle) * dist;
+      s += rrect(sx, sy, 40, 25, 4, CORAL, (1 - shatter) * 0.9);
+    }
+  }
+
+  // Signal blue clean path shooting straight up from the center
+  if (u > 0.5) {
+    var beamProgress = ramp(u, 0.5, 0.9);
+    var beamH = lerp(0, 1000, beamProgress);
+    s += '<path d="M ' + kx + ' ' + ky + ' L ' + kx + ' ' + (ky - beamH) + '" fill="none" stroke="' + BLUE + '" stroke-width="24" stroke-linecap="round" opacity="0.9"/>';
+    s += '<path d="M ' + kx + ' ' + ky + ' L ' + kx + ' ' + (ky - beamH) + '" fill="none" stroke="' + WHITE + '" stroke-width="8" stroke-linecap="round" opacity="0.95"/>';
+    
+    // glowing particle at beam head
+    if (beamProgress < 1) {
+      s += dot(kx, ky - beamH, 20, WHITE, 0.9);
+      s += ring(kx, ky - beamH, 40, BLUE, 6, 0.8);
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Expanding optical lens / QR tile at center
+  var scaleQR = lerp(1.0, 2.8, smooth(u));
+  var qrAlpha = clamp(1.2 - u * 0.5, 0.3, 1.0);
+  
+  s += '<g transform="translate(' + CX + ' ' + CY + ') scale(' + scaleQR + ') translate(' + (-CX) + ' ' + (-CY) + ')">';
+  s += qrTile(CX, CY, 300, BLUE, qrAlpha, 2);
+  s += '</g>';
+
+  // Glowing network nodes connecting physical space
+  var nNodes = 10;
+  var netProgress = smooth(ramp(u, 0.2, 0.9));
+  
+  for (var i = 0; i < nNodes; i++) {
+    var angle = (i * Math.PI * 2) / nNodes + 0.3;
+    var dist = 350 + (i % 3) * 120;
+    var nx = CX + Math.cos(angle) * dist;
+    var ny = CY + Math.sin(angle) * dist;
+    
+    if (netProgress > (i / nNodes) * 0.7) {
+      // line connecting to center QR
+      s += line(CX, CY, nx, ny, BLUE, 4, 0.6);
+      // node circle
+      s += dot(nx, ny, 22, BLUE, 0.9);
+      s += dot(nx, ny, 10, WHITE, 0.95);
+      s += ring(nx, ny, 32 + Math.sin(u * 15 + i) * 6, WHITE, 3, 0.5);
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  // Camera pulls back to reveal stickman inside a vast network of glowing squares
+  var zoom = lerp(1.0, 0.9, smooth(u));
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+
+  // Vast background network grid of interconnected QR tiles & nodes
+  for (var i = -2; i <= 2; i++) {
+    for (var j = -2; j <= 2; j++) {
+      var gx = CX + i * 320;
+      var gy = CY + j * 320 + Math.sin(u * 10 + i) * 20;
+      if (Math.abs(i) + Math.abs(j) > 0) {
+        s += qrTile(gx, gy, 120, BLUE, 0.25, 1);
+        s += line(CX, CY, gx, gy, BLUE, 3, 0.15);
+      }
+    }
+  }
+
+  // Central large glowing QR tile on table
+  s += qrTile(CX, CY + 300, 220, BLUE, 1, 2);
+  s += ring(CX, CY + 300, 150 + Math.sin(u * 20) * 15, BLUE, 4, 0.7);
+
+  // Stickman smiling, tapping phone pointing at the square
+  s += stickFigure(CX, CY + 100, 1.2, WHITE, WHITE, 'phone');
+  
+  // Smile curve on stickman head
+  s += pathTag("M " + (CX - 12) + " " + (CY - 160) + " Q " + CX + " " + (CY - 142) + " " + (CX + 12) + " " + (CY - 160), WHITE, 5, 1);
+
+  // Connecting beam from phone to central table square
+  s += line(CX - 40, CY - 30, CX, CY + 190, AMBER, 6, 0.9);
+  s += dot(CX, CY + 190, 16, WHITE, 0.95);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

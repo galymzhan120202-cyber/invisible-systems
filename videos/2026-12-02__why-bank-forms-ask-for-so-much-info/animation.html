@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Bank Forms Ask For So Much Info</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#4C86F0";
+var AMBER = "#F2A93B";
+var CORAL = "#FF5B5B";
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* stick figure / user */
+function stickman(x, y, scale, col, op) {
+  scale = scale || 1;
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '" transform="translate(' + x + ' ' + y + ') scale(' + scale + ')">';
+  g += dot(0, -180, 32, col);                                   // head
+  g += line(0, -148, 0, -40, col, 10);                         // torso
+  g += line(0, -120, -50, -80, col, 8);                        // left arm reaching
+  g += line(0, -120, 50, -80, col, 8);                         // right arm
+  g += line(0, -40, -35, 40, col, 9);                          // left leg
+  g += line(0, -40, 35, 40, col, 9);                           // right leg
+  g += '</g>';
+  return g;
+}
+
+/* persistent/evolving Hero Document Icon matching narrative:
+   Scene 1: single page with amber dot
+   Scene 2: unfolding/multiplying stack
+   Scene 3: rigid barrier wall
+   Scene 4: multi-tiered filter grid
+   Scene 5: vault perimeter / shielded core
+   Scene 6: clean single document returned */
+function heroElement(uTotal) {
+  var s = '';
+  // We can interpolate geometry across the whole 60s timeline uTotal in [0,1]
+  return s;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES (10 seconds each)
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.05, smooth(u * 0.8));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  
+  // Table and stickman sitting
+  s += line(CX - 320, 1200, CX + 320, 1200, WHITE, 10); // table surface
+  s += line(CX - 240, 1200, CX - 280, 1500, WHITE, 8);  // table leg L
+  s += line(CX + 240, 1200, CX + 280, 1500, WHITE, 8);  // table leg R
+  
+  // Stickman seated
+  var manY = 1050;
+  s += dot(CX - 180, manY - 140, 30, AMBER);             // head
+  s += line(CX - 180, manY - 110, CX - 180, manY - 20, AMBER, 10); // torso
+  s += line(CX - 180, manY - 90, CX - 90, manY - 60, AMBER, 8);    // arm reaching right
+  s += line(CX - 180, manY - 20, CX - 210, manY + 80, AMBER, 9);   // thigh
+  s += line(CX - 210, manY + 80, CX - 140, manY + 90, AMBER, 9);   // shin
+  
+  // Giant stack of paper documents on the table
+  var stackX = CX + 120, stackY = 1150;
+  var numSheets = Math.floor(lerp(8, 28, smooth(u)));
+  for (var i = 0; i < numSheets; i++) {
+    var offY = -i * 5;
+    var offX = (i % 2 === 0 ? -2 : 2) * (i * 0.5);
+    s += '<rect x="' + (stackX - 140 + offX) + '" y="' + (stackY - 180 + offY) + '" width="280" height="200" rx="12" fill="#000000" stroke="' + WHITE + '" stroke-width="4"/>';
+    // mini box lines on top sheets
+    if (i > numSheets - 5) {
+      s += line(stackX - 100, stackY - 130 + offY, stackX + 40, stackY - 130 + offY, DIM, 4);
+      s += line(stackX - 100, stackY - 90 + offY, stackX + 80, stackY - 90 + offY, DIM, 4);
+      s += line(stackX - 100, stackY - 50 + offY, stackX - 20, stackY - 50 + offY, DIM, 4);
+    }
+  }
+  
+  // Pulsing amber question mark / dot on top of the stack
+  var pulseR = 24 + Math.sin(u * Math.PI * 6) * 6;
+  s += dot(stackX + 80, stackY - 120, pulseR, AMBER, 0.9);
+  // Question mark glyph using pure lines/arcs (NO TEXT)
+  s += pathTag("M " + (stackX + 70) + " " + (stackY - 136) + " C " + (stackX + 70) + " " + (stackY - 156) + " " + (stackX + 94) + " " + (stackY - 156) + " " + (stackX + 94) + " " + (stackY - 132) + " C " + (stackX + 94) + " " + (stackY - 120) + " " + (stackX + 80) + " " + (stackY - 120) + " " + (stackX + 80) + " " + (stackY - 106), WHITE, 6);
+  s += dot(stackX + 80, stackY - 92, 5, WHITE);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO — cascading form fields & writing */
+function scene2(u) {
+  var s = '';
+  var panX = lerp(0, -300, smooth(u));
+  s += '<g ' + camera(1.0, panX, 0) + '>';
+  
+  // Cascading paper sheets expanding horizontally
+  for (var col = 0; col < 4; col++) {
+    var cxPos = 300 + col * 320;
+    for (var row = 0; row < 3; row++) {
+      var cyPos = 500 + row * 440;
+      s += rrectStroke(cxPos, cyPos, 280, 380, 16, WHITE, 5, 0.85);
+      // form rows
+      for (var l = 0; l < 5; l++) {
+        var ly = cyPos - 130 + l * 60;
+        s += line(cxPos - 110, ly, cxPos - 30, ly, DIM, 6);
+        // animated writing marks
+        var writeProg = clamp((u * 4) - (col + row * 0.3), 0, 1);
+        if (writeProg > 0) {
+          s += line(cxPos - 20, ly, lerp(cxPos - 20, cxPos + 100, writeProg), ly, AMBER, 6);
+        }
+      }
+    }
+  }
+
+  // Frantic stickman writing on the left
+  var writeHand = Math.sin(u * Math.PI * 18) * 15;
+  s += stickman(220, 1100, 1.1, AMBER, 1);
+  s += line(180, 1020, 260 + writeHand, 980, AMBER, 8); // frantic arm
+
+  // Coral red question marks popping up around
+  for (var q = 0; q < 5; q++) {
+    var qx = 400 + q * 220 + Math.sin(q + u * 10) * 30;
+    var qy = 300 + (q % 2) * 800 + Math.cos(q) * 50;
+    var opQ = ramp(u, 0.1 + q * 0.1, 0.3 + q * 0.1) * (1 - ramp(u, 0.7, 0.9));
+    if (opQ > 0) {
+      s += ring(qx, qy, 45, CORAL, 6, opQ);
+      s += dot(qx, qy + 15, 7, CORAL, opQ);
+      s += pathTag("M " + (qx - 12) + " " + (qy - 12) + " Q " + qx + " " + (qy - 30) + " " + (qx + 12) + " " + (qy - 12), CORAL, 6, opQ);
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH — frustrating bureaucratic wall of checkboxes */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  // Tilted camera / dramatic framing down onto barrier wall
+  s += '<g transform="rotate(' + lerp(0, -6, smooth(u)) + ' 540 960)">';
+  
+  // Rigid coral red barrier wall
+  s += rrect(CX, 960, 800, 1100, 32, '#110000', 0.95);
+  s += rrectStroke(CX, 960, 800, 1100, 32, CORAL, 8, 0.9);
+  
+  // Grid of bureaucratic checkboxes and warning icons inside the wall
+  for (var r = 0; r < 6; r++) {
+    for (var c = 0; c < 4; c++) {
+      var bx = CX - 320 + c * 210;
+      var by = 550 + r * 220;
+      var checked = (r + c) % 3 === 0;
+      s += rrectStroke(bx, by, 70, 70, 10, checked ? AMBER : DIM, 5, 0.8);
+      if (checked) {
+        // checkmark
+        s += pathTag("M " + (bx - 20) + " " + by + " L " + (bx - 5) + " " + (by + 20) + " L " + (bx + 25) + " " + (by - 15), AMBER, 6);
+      } else {
+        // cross / interrogation glyph
+        s += line(bx - 18, by - 18, bx + 18, by + 18, CORAL, 6, 0.7);
+        s += line(bx + 18, by - 18, bx - 18, by + 18, CORAL, 6, 0.7);
+      }
+    }
+  }
+  
+  // Frustrated stickman at bottom staring up
+  s += stickman(CX, 1680, 1.2, AMBER, 1);
+  // Angry angled eyebrows / arms on hips
+  s += line(CX - 25, 1540, CX + 25, 1540, WHITE, 6);
+  
+  s += '</g>';
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND — paper stack morphs into signal blue sieve / filter grid */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  // Signal blue multi-tiered filter grid
+  var gridTop = 300, gridBot = 1620;
+  s += rrectStroke(CX, (gridTop + gridBot) / 2, 840, gridBot - gridTop, 40, BLUE, 8, 0.85);
+  
+  // Horizontal filter tiers with slots
+  for (var t = 1; t <= 4; t++) {
+    var ty = gridTop + t * 260;
+    s += line(CX - 400, ty, CX + 400, ty, BLUE, 6, 0.7);
+    // glowing filter nodes
+    s += ring(CX - 250, ty, 30, BLUE, 4, 0.8);
+    s += ring(CX + 250, ty, 30, BLUE, 4, 0.8);
+    s += dot(CX - 250, ty, 10, AMBER, 0.9);
+    s += dot(CX + 250, ty, 10, AMBER, 0.9);
+  }
+  
+  // Particles / application data flowing down through the sieve
+  var numParticles = 18;
+  for (var i = 0; i < numParticles; i++) {
+    var pPhase = (u * 1.5 + i * 0.08) % 1;
+    var py = lerp(gridTop, gridBot, pPhase);
+    var px = CX + Math.sin(i * 37 + pPhase * 10) * 280;
+    
+    // Some particles drop out through red slots (risk filtering)
+    var isRisk = (i % 3 === 0);
+    if (isRisk && pPhase > 0.6) {
+      // deflected out to red disposal slot on the side
+      var defX = px + (px > CX ? 250 : -250) * smooth((pPhase - 0.6) * 2.5);
+      s += dot(defX, py, 14, CORAL, 0.9);
+      s += line(px, py, defX, py, CORAL, 4, 0.6);
+    } else {
+      s += dot(px, py, 12, AMBER, 0.95);
+      // motion trail
+      s += line(px, py - 30, px, py, WHITE, 4, 0.5);
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE — filter mechanism shields secure vault symbol on the right */
+function scene5(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.08, smooth(u * 0.5));
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+  
+  // Clean geometric alignment: blue security barrier on left, secure vault symbol on right
+  s += rrect(CX - 220, 960, 400, 1300, 30, '#001133', 0.5);
+  s += rrectStroke(CX - 220, 960, 400, 1300, 30, BLUE, 6, 0.8);
+  
+  // Straightened, verified green/amber data streams flowing smoothly inside
+  for (var j = 0; j < 8; j++) {
+    var sy = 400 + j * 160;
+    var lineProg = (u * 2 + j * 0.15) % 1;
+    var ly = lerp(350, 1550, lineProg);
+    s += line(CX - 320, ly, CX - 120, ly, AMBER, 8, 0.9);
+    s += dot(CX - 220, ly, 8, WHITE, 1);
+  }
+  
+  // Secure Vault Symbol on the right side
+  var vX = CX + 280, vY = 960;
+  s += rrect(vX, vY, 340, 460, 24, '#0a0a0a', 0.95);
+  s += rrectStroke(vX, vY, 340, 460, 24, AMBER, 8, 0.9);
+  
+  // Vault dial / wheel (circle with rotating tick marks)
+  s += ring(vX, vY - 40, 90, AMBER, 8, 0.9);
+  s += dot(vX, vY - 40, 24, AMBER, 0.9);
+  for (var d = 0; d < 8; d++) {
+    var ang = d * Math.PI / 4 + u * Math.PI * 2;
+    var dx1 = vX + Math.cos(ang) * 70;
+    var dy1 = (vY - 40) + Math.sin(ang) * 70;
+    var dx2 = vX + Math.cos(ang) * 90;
+    var dy2 = (vY - 40) + Math.sin(ang) * 90;
+    s += line(dx1, dy1, dx2, dy2, WHITE, 6, 0.9);
+  }
+  
+  // Secure lock bar at bottom of vault
+  s += rrect(vX, vY + 120, 180, 70, 14, BLUE, 0.9);
+  s += ring(vX, vY + 110, 22, WHITE, 6, 1);
+  s += line(vX, vY + 115, vX, vY + 140, WHITE, 6);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE — calm stickman drops single concise paper into slot */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  // Calm stickman standing at ease on the left
+  s += stickman(320, 1200, 1.1, AMBER, 1);
+  // Knowing nod gesture (arm pointing forward smoothly)
+  s += line(320, 1110, 480, 1110, AMBER, 8);
+  
+  // Single concise paper sliding cleanly into the blue verification slot
+  var dropProg = smooth(clamp(u / 0.6, 0, 1));
+  var paperX = lerp(480, 760, dropProg);
+  var paperY = lerp(1110, 960, dropProg) + Math.sin(dropProg * Math.PI) * -80;
+  
+  s += '<rect x="' + (paperX - 50) + '" y="' + (paperY - 70) + '" width="100" height="140" rx="8" fill="#000000" stroke="' + WHITE + '" stroke-width="6" transform="rotate(' + (dropProg * 15) + ' ' + paperX + ' ' + paperY + ')"/>';
+  s += line(paperX - 30, paperY - 30, paperX + 30, paperY - 30, AMBER, 6);
+  s += line(paperX - 30, paperY, paperX + 10, paperY, DIM, 6);
+
+  // Blue verification slot / pillar on the right
+  var slotX = 760, slotY = 960;
+  s += rrect(slotX, slotY, 120, 600, 30, BLUE, 0.35);
+  s += rrectStroke(slotX, slotY, 120, 600, 30, BLUE, 8, 0.9);
+  s += line(slotX - 40, slotY, slotX + 40, slotY, WHITE, 10); // inlet slot
+
+  // Final success pulse ring when paper drops in
+  if (dropProg > 0.85) {
+    var pSize = (u - 0.85) * 600;
+    s += ring(slotX, slotY, 80 + pSize, WHITE, 6, clamp(1 - (dropProg - 0.85) * 6, 0, 0.8));
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

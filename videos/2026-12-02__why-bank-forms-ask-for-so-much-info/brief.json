@@ -1,0 +1,15 @@
+{
+  "id": "why-bank-forms-ask-for-so-much-info",
+  "slug": "2026-12-02__why-bank-forms-ask-for-so-much-info",
+  "title_working": "Why Bank Forms Ask For So Much Info",
+  "system": "information asymmetry and verification processes",
+  "cluster": "institutions-and-bureaucracy",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-02T02:06:47+00:00",
+  "produced_at": "2026-12-02T02:09:26+00:00",
+  "verify": "PASS",
+  "takeaway": "Lengthy application forms do not exist just to annoy you; they force hidden risks and rare edge cases out into the open before a decision is made.",
+  "animation_source": "llm"
+}
