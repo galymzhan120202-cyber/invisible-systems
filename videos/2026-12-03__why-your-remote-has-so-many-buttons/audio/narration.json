@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You sit on the couch at night, holding a plastic rectangle covered in forty tiny plastic bumps just to turn up the volume.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "You press a bright red button labeled subtitle, but nothing happens, and you wonder why anyone designed this maze.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You search for logic, assuming every single key serves your current movie watching needs.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "Then you find the real system: feature creep, where every department adds its own shortcut to protect its turf.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "The cost of skipping a button is losing the one loyal user who actually uses it for cable setup.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Next time you look at the grid, you see a living museum of corporate compromise, not a tool.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

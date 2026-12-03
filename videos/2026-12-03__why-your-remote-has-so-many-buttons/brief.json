@@ -1,0 +1,15 @@
+{
+  "id": "why-your-remote-has-so-many-buttons",
+  "slug": "2026-12-03__why-your-remote-has-so-many-buttons",
+  "title_working": "Why Your Remote Has So Many Buttons",
+  "system": "feature creep and user interface complexity",
+  "cluster": "platforms-and-layout",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-03T06:57:55+00:00",
+  "produced_at": "2026-12-03T07:00:08+00:00",
+  "verify": "PASS",
+  "takeaway": "Legacy design and fear of alienating power users force manufacturers to keep every historical button, turning simple tools into cluttered grids.",
+  "animation_source": "fallback"
+}
