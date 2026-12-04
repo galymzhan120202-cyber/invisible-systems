@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Parking Meters Reject Your Bills</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> digital system / tap
+var AMBER = "#F2A93B";              // warm amber  -> user / cash bill
+var CORAL = "#FF5B5B";              // coral red   -> friction / rejection
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* stick figure helper */
+function stickman(hx, hy, pose, col, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += dot(hx, hy, 26, col); // head
+  var bodyTopY = hy + 26;
+  var bodyBotY = bodyTopY + 140;
+  g += line(hx, bodyTopY, hx, bodyBotY, col, 10); // spine
+  
+  if (pose === "reach") {
+    g += line(hx, bodyTopY + 30, hx + 90, bodyTopY + 10, col, 9); // arm reaching right
+    g += line(hx, bodyBotY, hx - 30, bodyBotY + 110, col, 9); // legs
+    g += line(hx, bodyBotY, hx + 30, bodyBotY + 110, col, 9);
+  } else if (pose === "bend") {
+    g += line(hx, bodyTopY + 30, hx + 60, bodyTopY + 90, col, 9); // arm bending down
+    g += line(hx, bodyBotY, hx - 40, bodyBotY + 100, col, 9);
+    g += line(hx, bodyBotY, hx + 40, bodyBotY + 100, col, 9);
+  } else {
+    // standing
+    g += line(hx, bodyTopY + 30, hx - 40, bodyTopY + 110, col, 9);
+    g += line(hx, bodyTopY + 30, hx + 40, bodyTopY + 110, col, 9);
+    g += line(hx, bodyBotY, hx - 30, bodyBotY + 120, col, 9);
+    g += line(hx, bodyBotY, hx + 30, bodyBotY + 120, col, 9);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* persistent hero element: the central meter column / shape morphing across scenes */
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED — stickman at meter, sliding amber paper bill into slot */
+function scene1(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // background grid lines for parking structure/street
+  for (var y = TOP; y < BOT; y += 120) {
+    s += line(100, y, 980, y, DIM, 2, 0.12);
+  }
+  // parking meter kiosk structure (spanning tall y=300 to y=1650)
+  s += rrect(CX, 980, 280, 1300, 32, WHITE, 0.15);
+  s += rrectStroke(CX, 980, 280, 1300, 32, WHITE, 8, 0.85);
+  // meter screen / display window
+  s += rrect(CX, 600, 180, 120, 16, DIM, 0.5);
+  // slot opening line
+  s += rrectStroke(CX, 820, 140, 24, 8, AMBER, 5, 0.9);
+  
+  // stickman on the left
+  s += stickman(300, 920, "reach", WHITE, 1);
+  
+  // amber bill sliding smoothly into slot
+  var slide = smooth(u);
+  var billX = lerp(380, CX, slide);
+  var billY = lerp(820, 820, slide);
+  var billW = lerp(100, 80, slide);
+  var billH = lerp(60, 20, slide);
+  s += '<rect x="' + (billX - billW / 2) + '" y="' + (billY - billH / 2) + '" width="' + billW + '" height="' + billH + '" rx="6" fill="' + AMBER + '" opacity="0.95"/>';
+  s += line(billX - 20, billY, billX + 20, billY, WHITE, 3, 0.7); // bill detail
+  
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO — meter flashes coral red and spits the amber bill back out */
+function scene2(u) {
+  var s = '';
+  var shake = Math.sin(u * 50) * 6 * pulse(u, 0.2, 0.3);
+  s += '<g ' + camera(1.0, shake, 0) + '>';
+  
+  // meter flashes coral red
+  var flash = Math.floor(u * 8) % 2 === 0 ? CORAL : WHITE;
+  s += rrect(CX, 980, 280, 1300, 32, CORAL, 0.2);
+  s += rrectStroke(CX, 980, 280, 1300, 32, flash, 8, 0.9);
+  s += rrect(CX, 600, 180, 120, 16, CORAL, 0.7);
+  s += rrectStroke(CX, 820, 140, 24, 8, CORAL, 6, 1);
+
+  s += stickman(300, 920, "stand", WHITE, 1);
+
+  // bill ejecting in an arc, spinning into a crumpled shape
+  var eject = smooth(u);
+  var billX = lerp(CX, 440, eject);
+  var billY = lerp(820, 700 - Math.sin(eject * Math.PI) * 280, eject);
+  
+  if (eject < 0.6) {
+    // flying out flat to crumpled
+    s += '<rect x="' + (billX - 50) + '" y="' + (billY - 25) + '" width="100" height="50" rx="10" fill="' + AMBER + '" opacity="0.95"/>';
+    s += ring(billX, billY, 15, WHITE, 3, 0.8);
+  } else {
+    // crumpled paper ball bouncing near stickman
+    var crumbleProgress = (eject - 0.6) / 0.4;
+    var bx = lerp(440, 380, crumbleProgress);
+    var by = lerp(750, 980 + Math.sin(crumbleProgress * Math.PI * 2) * 40, crumbleProgress);
+    s += dot(bx, by, 32, AMBER, 0.95);
+    s += dot(bx - 10, by - 8, 10, WHITE, 0.6);
+    s += dot(bx + 12, by + 10, 8, CORAL, 0.8);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH — stickman bends down, smoothing edges, fault lines pulse coral */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  s += rrect(CX, 980, 280, 1300, 32, WHITE, 0.15);
+  s += rrectStroke(CX, 980, 280, 1300, 32, WHITE, 8, 0.85);
+  
+  // pulsing fault lines in coral red on meter slot
+  var fPulse = 0.5 + 0.5 * Math.sin(u * Math.PI * 6);
+  s += rrectStroke(CX, 820, 160, 36, 10, CORAL, 6, fPulse);
+  
+  // stickman bending down smoothing bill
+  s += stickman(360, 980, "bend", WHITE, 1);
+  
+  // smoothed bill in hands
+  var smoothX = 430 + Math.sin(u * Math.PI * 8) * 15;
+  var smoothY = 1040;
+  s += '<rect x="' + (smoothX - 60) + '" y="' + (smoothY - 20) + '" width="120" height="40" rx="8" fill="' + AMBER + '" opacity="0.95"/>';
+  s += line(smoothX - 40, smoothY, smoothX + 40, smoothY, WHITE, 3, 0.8);
+  
+  // question mark / scanning rays around slot
+  s += ring(CX, 820, 60 + (u % 1) * 40, CORAL, 3, 1 - (u % 1));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND — meter housing splits open to reveal internal gears & signal blue antenna */
+function scene4(u) {
+  var s = '';
+  var openProg = smooth(u);
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  // split casing left & right
+  var shiftL = lerp(0, -140, openProg);
+  var shiftR = lerp(0, 140, openProg);
+  
+  s += '<g transform="translate(' + shiftL + ' 0)">';
+  s += rrect(CX - 140, 980, 140, 1300, 32, WHITE, 0.2);
+  s += rrectStroke(CX - 140, 980, 140, 1300, 32, WHITE, 8, 0.8);
+  s += '</g>';
+  
+  s += '<g transform="translate(' + shiftR + ' 0)">';
+  s += rrect(CX + 140, 980, 140, 1300, 32, WHITE, 0.2);
+  s += rrectStroke(CX + 140, 980, 140, 1300, 32, WHITE, 8, 0.8);
+  s += '</g>';
+  
+  // revealed internal machinery (gears & signal blue antenna)
+  if (openProg > 0.3) {
+    var gearOpacity = smooth((openProg - 0.3) / 0.7);
+    // central gear cluster
+    var rot = u * 360;
+    s += '<g opacity="' + gearOpacity + '">';
+    s += ring(CX, 800, 90, BLUE, 12, 0.9);
+    s += ring(CX, 800, 60, WHITE, 8, 0.9);
+    for (var i = 0; i < 6; i++) {
+      var angle = (i * 60 + rot) * Math.PI / 180;
+      s += line(CX, 800, CX + Math.cos(angle) * 110, 800 + Math.sin(angle) * 110, BLUE, 10, 0.9);
+    }
+    // signal blue digital antenna icon at top of internal core
+    s += line(CX, 450, CX, 300, BLUE, 12, 0.9);
+    s += ring(CX, 300, 40, BLUE, 6, 0.9);
+    s += ring(CX, 300, 80, BLUE, 4, 0.6);
+    s += ring(CX, 300, 120, BLUE, 2, 0.3);
+    
+    // coin/cash counter boxes at bottom
+    s += rrect(CX, 1350, 200, 160, 16, DIM, 0.8);
+    s += line(CX - 80, 1350, CX + 80, 1350, CORAL, 8, 0.9);
+    s += '</g>';
+  }
+
+  s += stickman(220, 1000, "stand", WHITE, 0.8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE — amber paper bill dissolves into glowing signal blue tap card icon */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  // background sleek tech panel
+  s += rrect(CX, 980, 360, 1300, 32, BLUE, 0.1);
+  s += rrectStroke(CX, 980, 360, 1300, 32, BLUE, 6, 0.5);
+
+  // morph transition from amber bill to blue digital card
+  var morph = smooth(u);
+  var col = morph < 0.5 ? AMBER : BLUE;
+  
+  var cardX = CX;
+  var cardY = 900;
+  var cardW = lerp(120, 220, morph);
+  var cardH = lerp(70, 340, morph);
+  
+  s += '<rect x="' + (cardX - cardW / 2) + '" y="' + (cardY - cardH / 2) + '" width="' + cardW + '" height="' + cardH + '" rx="24" fill="' + col + '" opacity="0.95"/>';
+  s += rrectStroke(cardX, cardY, cardW, cardH, 24, WHITE, 6, 0.8);
+  
+  if (morph >= 0.5) {
+    // tap wave curves on the digital card
+    var tw = (u * 4) % 1;
+    s += ring(cardX, cardY - 60, 40 + tw * 50, WHITE, 5, 1 - tw);
+    s += ring(cardX, cardY - 60, 80 + tw * 50, WHITE, 4, 1 - tw);
+    s += dot(cardX, cardY + 80, 22, WHITE, 0.9); // chip icon
+  } else {
+    s += line(cardX - 40, cardY, cardX + 40, cardY, WHITE, 4, 0.8);
+  }
+
+  // supporting stack elements dissolving
+  for (var i = 0; i < 4; i++) {
+    var sy = 1350 + i * 50;
+    var op = Math.max(0, 1 - u * 1.5);
+    s += '<rect x="' + (CX - 100) + '" y="' + sy + '" width="200" height="30" rx="6" fill="' + CORAL + '" opacity="' + (op * 0.8) + '"/>';
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE — stickman smiling, tapping phone against meter glowing solid signal blue */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  // clean glowing blue meter UI
+  s += rrect(CX, 980, 360, 1300, 32, BLUE, 0.18);
+  s += rrectStroke(CX, 980, 360, 1300, 32, BLUE, 8, 0.95);
+  
+  // glowing tap target zone on meter
+  s += rrect(CX, 700, 220, 220, 110, BLUE, 0.4);
+  var pulseRing = 50 + Math.sin(u * Math.PI * 6) * 20;
+  s += ring(CX, 700, pulseRing, WHITE, 6, 0.9);
+  s += ring(CX, 700, pulseRing + 35, BLUE, 4, 0.7);
+
+  // stickman standing smiling, tapping phone
+  s += stickman(380, 960, "reach", WHITE, 1);
+  
+  // phone in hand tapping target
+  var phoneX = lerp(450, CX - 60, smooth(u));
+  var phoneY = 750;
+  s += '<rect x="' + (phoneX - 35) + '" y="' + (phoneY - 60) + '" width="70" height="120" rx="14" fill="' + BLUE + '" opacity="0.95"/>';
+  s += rrectStroke(phoneX, phoneY, 70, 120, 14, WHITE, 4, 0.9);
+  
+  // success checkmark / complete flash at the end
+  if (u > 0.6) {
+    var co = smooth((u - 0.6) / 0.4);
+    s += '<circle cx="' + CX + '" cy="450" r="' + (80 * co) + '" fill="' + BLUE + '" opacity="0.3"/>';
+    s += pathTag("M " + (CX - 30) + " " + 450 + " L " + (CX - 10) + " " + 480 + " L " + (CX + 40) + " " + 410, WHITE, 12, co);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API (strict contract fulfillment) ---------- */
+window.__seek = function (s) { 
+  render(s); 
+};
+
+function boot() { 
+  render(0); 
+  window.__ready = true; 
+}
+
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { 
+  boot(); 
+}
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

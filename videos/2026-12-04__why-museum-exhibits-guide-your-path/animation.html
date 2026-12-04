@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Museum Exhibits Guide Your Path</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> forced physical rails & walls
+var AMBER = "#F2A93B";              // warm amber -> hero figure & desired destination (star)
+var CORAL = "#FF5B5B";              // coral red -> blocked shortcuts & squeezed walls
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* glowing star icon representing destination */
+function star(x, y, r, col, op) {
+  op = (op == null ? 1 : op);
+  var pts = [];
+  for (var i = 0; i < 10; i++) {
+    var angle = (i * Math.PI) / 5 - Math.PI / 2;
+    var rad = (i % 2 === 0) ? r : r * 0.45;
+    pts.push((x + Math.cos(angle) * rad).toFixed(1) + "," + (y + Math.sin(angle) * rad).toFixed(1));
+  }
+  return '<polygon points="' + pts.join(" ") + '" fill="' + col + '" opacity="' + op + '"/>';
+}
+
+/* Hero stick figure carrying a glowing star */
+function stickFigure(x, y, col, holdingStar, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // head
+  g += dot(x, y - 60, 20, col);
+  // body
+  g += line(x, y - 40, x, y + 20, col, 10);
+  // arms
+  if (holdingStar) {
+    g += line(x, y - 25, x + 35, y - 50, col, 8);
+    g += star(x + 45, y - 60, 22, AMBER, 0.95 + Math.sin(Date.now() * 0.01) * 0.05);
+    g += ring(x + 45, y - 60, 32, AMBER, 3, 0.5);
+  } else {
+    g += line(x, y - 25, x - 25, y - 10, col, 8);
+    g += line(x, y - 25, x + 25, y - 10, col, 8);
+  }
+  // legs
+  g += line(x, y + 20, x - 22, y + 90, col, 9);
+  g += line(x, y + 20, x + 22, y + 90, col, 9);
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.08, 1.0, smooth(u * 0.8));
+  var driftY = lerp(-30, 0, smooth(u * 0.8));
+  s += '<g ' + camera(scale, 0, driftY) + '>';
+  
+  // Massive museum hall perspective lines
+  s += line(180, TOP, CX - 100, BOT, DIM, 2, 0.2);
+  s += line(900, TOP, CX + 100, BOT, DIM, 2, 0.2);
+  s += line(80, TOP + 300, CX - 200, BOT, DIM, 1.5, 0.15);
+  s += line(1000, TOP + 300, CX + 200, BOT, DIM, 1.5, 0.15);
+
+  // Shining star artifact at far end of hall (top center)
+  var starPulse = 0.85 + Math.sin(u * Math.PI * 4) * 0.15;
+  s += ring(CX, TOP + 140, 50, AMBER, 3, 0.4 * starPulse);
+  s += star(CX, TOP + 140, 35, AMBER, starPulse);
+
+  // Floor grid / perspective tiles
+  for (var y = BOT; y > TOP + 400; y -= 160) {
+    var wSpan = lerp(80, 800, (BOT - y) / (BOT - TOP));
+    s += line(CX - wSpan/2, y, CX + wSpan/2, y, DIM, 2, 0.15);
+  }
+
+  // Hero figure standing at bottom looking up
+  var figY = BOT - 220;
+  var walkBob = Math.sin(u * Math.PI * 6) * 4;
+  s += stickFigure(CX, figY + walkBob, AMBER, true, ramp(u, 0.0, 0.2));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  var shake = Math.sin(u * 30) * 2 * pulse(u, 0.2, 0.1);
+  s += '<g ' + camera(1.0, shake, 0) + '>';
+
+  // Museum hall background floor
+  for (var y = BOT; y > TOP + 200; y -= 160) {
+    s += line(180, y, 900, y, DIM, 2, 0.1);
+  }
+
+  // Solid signal-blue rails sliding in horizontally
+  var railSlide = smooth(ramp(u, 0.15, 0.45));
+  var leftRailX = lerp(-300, 240, railSlide);
+  var rightRailX = lerp(1380, 840, railSlide);
+
+  // Rails structure
+  s += rrect(leftRailX, CY, 80, 1200, 20, BLUE, 0.85);
+  s += rrect(rightRailX, CY, 80, 1200, 20, BLUE, 0.85);
+  s += rrectStroke(leftRailX, CY, 80, 1200, 20, WHITE, 3, 0.5);
+  s += rrectStroke(rightRailX, CY, 80, 1200, 20, WHITE, 3, 0.5);
+
+  // Forced path floor arrows guiding left
+  var arrPhase = (u * 2) % 1;
+  s += pathTag("M 540 " + (BOT - 200 - arrPhase * 400) + " Q 400 " + (BOT - 400 - arrPhase * 400) + " 300 " + (BOT - 600 - arrPhase * 400), BLUE, 12, 0.6);
+
+  // Figure walking and turning left due to rails
+  var figX = lerp(CX, 320, smooth(ramp(u, 0.35, 0.8)));
+  var figY = lerp(BOT - 220, CY + 100, smooth(ramp(u, 0.35, 0.8)));
+  s += stickFigure(figX, figY, AMBER, true, 1.0);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  var panX = lerp(0, 180, smooth(ramp(u, 0.1, 0.9)));
+  s += '<g ' + camera(1.0, panX, 0) + '>';
+
+  // Maze corridor walls (signal blue)
+  s += rrect(240, CY, 40, 1400, 10, BLUE, 0.8);
+  s += rrect(840, CY, 40, 1400, 10, BLUE, 0.8);
+
+  // Blocked shortcut: Coral-red glass wall across center
+  s += rrect(540, CY - 100, 320, 30, 8, CORAL, 0.9);
+  s += rrectStroke(540, CY - 100, 320, 30, 8, WHITE, 3, 0.8);
+
+  // Coral red X flashing on the glass wall obstacle
+  var flash = Math.sin(u * Math.PI * 8) > 0 ? 1 : 0.3;
+  s += line(460, CY - 130, 620, CY - 70, CORAL, 10, flash);
+  s += line(620, CY - 130, 460, CY - 70, CORAL, 10, flash);
+
+  // Frustrated zig-zag path of figure trying to cut across
+  var pathProg = smooth(ramp(u, 0.2, 0.8));
+  var figX = lerp(320, 720, pathProg);
+  var figY = lerp(CY + 300, CY - 300, pathProg);
+  
+  // Dotted shortcut attempt line
+  s += pathTag("M 320 " + (CY + 300) + " L 540 " + (CY - 50) + " L 720 " + (CY - 300), CORAL, 6, 0.5);
+
+  s += stickFigure(figX, figY, AMBER, true, 1.0);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  // Camera pulls straight up into orthogonal top-down view
+  var zoom = lerp(1.0, 0.55, smooth(ramp(u, 0.0, 0.4)));
+  var liftY = lerp(0, 480, smooth(ramp(u, 0.0, 0.4)));
+  s += '<g ' + camera(zoom, 0, liftY) + '>';
+
+  // Serpentine maze layout revealed in full top-down view
+  s += rrect(CX, CY, 900, 1500, 40, '#111827', 1.0);
+  s += rrectStroke(CX, CY, 900, 1500, 40, BLUE, 6, 0.9);
+
+  // Winding maze interior partition walls (signal blue)
+  s += rrect(CX - 150, CY - 200, 500, 35, 10, BLUE, 0.85);
+  s += rrect(CX + 150, CY + 150, 500, 35, 10, BLUE, 0.85);
+  s += rrect(CX - 150, CY + 500, 500, 35, 10, BLUE, 0.85);
+
+  // Serpentine pre-determined glowing guide path
+  var pathD = "M 240 1500 L 240 1000 Q 240 800 540 800 L 840 800 L 840 500 Q 840 300 540 300 L 240 300 L 240 250";
+  s += pathTag(pathD, AMBER, 8, 0.7);
+
+  // Top-down figure tracing the serpentine maze
+  var mazeProg = smooth(u);
+  // Approximate points along serpentine path
+  var mx = lerp(240, 840, mazeProg);
+  var my = lerp(1500, 250, mazeProg);
+  if (mazeProg > 0.25 && mazeProg <= 0.6) mx = lerp(240, 840, (mazeProg - 0.25) / 0.35);
+  if (mazeProg > 0.6) mx = lerp(840, 240, (mazeProg - 0.6) / 0.4);
+
+  s += dot(mx, my, 25, AMBER, 0.95);
+  s += star(mx, my, 18, WHITE, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(0.55, 0, 480) + '>';
+
+  // Maze background
+  s += rrect(CX, CY, 900, 1500, 40, '#111827', 1.0);
+
+  // Walls pulsing in coral red and squeezing inward
+  var squeeze = Math.sin(u * Math.PI * 6) * 30 * smooth(ramp(u, 0.1, 0.9));
+  var leftWallX = lerp(CX - 450, CX - 250, smooth(ramp(u, 0.2, 0.8))) + squeeze;
+  var rightWallX = lerp(CX + 450, CX + 250, smooth(ramp(u, 0.2, 0.8))) - squeeze;
+
+  s += rrect(leftWallX + 100, CY, 200, 1500, 20, CORAL, 0.85);
+  s += rrect(rightWallX - 100, CY, 200, 1500, 20, CORAL, 0.85);
+  s += rrectStroke(leftWallX + 100, CY, 200, 1500, 20, WHITE, 4, 0.9);
+  s += rrectStroke(rightWallX - 100, CY, 200, 1500, 20, WHITE, 4, 0.9);
+
+  // Squeezed narrow white channel boundaries
+  s += line(leftWallX + 200, TOP, leftWallX + 200, BOT, WHITE, 6, 0.8);
+  s += line(rightWallX - 200, TOP, rightWallX - 200, BOT, WHITE, 6, 0.8);
+
+  // Compressed figure trapped in narrow corridor
+  var trapY = lerp(1300, 600, u);
+  s += dot(CX + Math.sin(u * 20) * 15, trapY, 30, AMBER, 1.0);
+  s += star(CX + Math.sin(u * 20) * 15, trapY, 20, WHITE, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  // Camera zooms back to eye-level profile view
+  var zoom = lerp(0.55, 1.0, smooth(ramp(u, 0.0, 0.5)));
+  var liftY = lerp(480, 0, smooth(ramp(u, 0.0, 0.5)));
+  s += '<g ' + camera(zoom, 0, liftY) + '>';
+
+  // Background fading into blueprint grid lines (signal blue)
+  var gridFade = smooth(ramp(u, 0.3, 0.8));
+  if (gridFade > 0) {
+    for (var x = 180; x <= 900; x += 120) {
+      s += line(x, TOP, x, BOT, BLUE, 1, 0.15 * gridFade);
+    }
+    for (var y = TOP; y <= BOT; y += 160) {
+      s += line(180, y, 900, y, BLUE, 1, 0.15 * gridFade);
+    }
+  }
+
+  // Final destination reached: glowing star icon at top
+  s += star(CX, TOP + 200, 45, AMBER, 0.95);
+  s += ring(CX, TOP + 200, 65, AMBER, 4, 0.6);
+
+  // Figure turning around to look back at the maze map glowing in signal blue
+  var figY = lerp(BOT - 400, BOT - 300, smooth(u));
+  s += stickFigure(CX, figY, AMBER, false, 1.0);
+
+  // Ghostly blueprint overlay of maze map behind figure
+  s += rrectStroke(CX, CY + 100, 500, 700, 20, BLUE, 4, 0.4 * gridFade);
+  s += pathTag("M 340 700 L 540 700 L 540 900 L 740 900", BLUE, 4, 0.5 * gridFade);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,340 @@
+<!doctype
+ html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why You Can't Rename Folders on iPhone</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> system rules
+var AMBER = "#F2A93B";              // warm amber  -> user intent
+var CORAL = "#FF5B5B";              // coral red   -> locked friction
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* stick figure helper */
+function stickman(x, y, pose, col, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  var headY = y - 130;
+  g += dot(x, headY, 24, col); // head
+  g += line(x, headY + 24, x, y - 10, col, 8); // torso
+  
+  if (pose === 'tap') {
+    // arm reaching up/right to tap
+    g += line(x, headY + 40, x + 70, headY - 10, col, 8);
+    g += dot(x + 75, headY - 12, 10, col);
+    g += line(x, y - 10, x - 30, y + 80, col, 8);
+    g += line(x, y - 10, x + 30, y + 80, col, 8);
+  } else if (pose === 'frantic') {
+    // both arms up tapping fast
+    g += line(x, headY + 40, x - 40, headY - 30, col, 8);
+    g += line(x, headY + 40, x + 50, headY - 30, col, 8);
+    g += dot(x - 45, headY - 32, 9, col);
+    g += dot(x + 55, headY - 32, 9, col);
+    g += line(x, y - 10, x - 25, y + 80, col, 8);
+    g += line(x, y - 10, x + 25, y + 80, col, 8);
+  } else if (pose === 'shrug') {
+    // arms out
+    g += line(x, headY + 40, x - 60, headY + 60, col, 8);
+    g += line(x, headY + 40, x + 60, headY + 60, col, 8);
+    g += line(x, y - 10, x - 30, y + 80, col, 8);
+    g += line(x, y - 10, x + 30, y + 80, col, 8);
+  } else {
+    // relaxed standing
+    g += line(x, headY + 40, x - 40, headY + 90, col, 8);
+    g += line(x, headY + 40, x + 40, headY + 90, col, 8);
+    g += line(x, y - 10, x - 20, y + 80, col, 8);
+    g += line(x, y - 10, x + 20, y + 80, col, 8);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* Hero element: folder outline that morphs across scenes */
+/* Scene 1-3: interactive folder box with mini app grid inside */
+function renderFolderBox(x, y, w, h, col, sw, op) {
+  var g = '';
+  g += rrectStroke(x, y, w, h, 36, col, sw, op);
+  // mini app dots inside
+  var dx = w * 0.25, dy = h * 0.25;
+  g += rrect(x - dx, y - dy, 54, 54, 14, col, op * 0.8);
+  g += rrect(x + dx, y - dy, 54, 54, 14, col, op * 0.8);
+  g += rrect(x - dx, y + dy, 54, 54, 14, col, op * 0.8);
+  g += rrect(x + dx, y + dy, 54, 54, 14, col, op * 0.8);
+  // label bar underneath
+  g += rrect(x, y + h / 2 + 35, w * 0.7, 36, 10, col, op * 0.6);
+  return g;
+}
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED — Tapping the glowing folder box */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.08, smooth(u * 0.8));
+  var lift = Math.sin(u * Math.PI * 4) * 4;
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  
+  // Background home screen app grid (faint)
+  for (var rx = 240; rx <= 840; rx += 300) {
+    for (var ry = 400; ry <= 1300; ry += 300) {
+      if (Math.abs(rx - CX) > 50 || Math.abs(ry - 700) > 50) {
+        s += rrect(rx, ry, 160, 160, 36, BLUE, 0.15);
+      }
+    }
+  }
+
+  // Hero Folder Box (Amber user intent)
+  s += renderFolderBox(CX, 720, 340, 340, AMBER, 8, 0.95);
+  
+  // Stickman tapping
+  var tapAnim = Math.sin(u * Math.PI * 6);
+  var handX = CX + 90 + tapAnim * 10;
+  var handY = 550 - tapAnim * 15;
+  s += stickman(CX - 150, 1100, 'tap', WHITE, 1);
+  // tap ripple
+  if (tapAnim > 0) {
+    s += ring(CX + 60, 530, tapAnim * 30, AMBER, 3, 1 - tapAnim);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO — Frantically poking the text area */
+function scene2(u) {
+  var s = '';
+  var shake = Math.sin(u * 50) * 4 * smooth(u);
+  s += '<g ' + camera(1.05, shake, 100) + '>';
+
+  // Zoomed view of folder top & label area
+  s += rrectStroke(CX, 600, 700, 400, 48, AMBER, 8, 0.9);
+  
+  // Text area box being poked repeatedly
+  s += rrect(CX, 500, 500, 90, 20, BLUE, 0.3);
+  s += rrectStroke(CX, 500, 500, 90, 20, AMBER, 6, 0.9);
+
+  // Frantic finger pokes
+  var poke = Math.sin(u * Math.PI * 14);
+  s += dot(CX + (poke * 60), 500, 24, AMBER, 0.85);
+  if (poke > 0.5) {
+    s += ring(CX + (poke * 60), 500, 45, WHITE, 4, 0.7);
+  }
+
+  // Stickman below reaching up frantically
+  s += stickman(CX, 1250, 'frantic', WHITE, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH — Coral red barrier drops down */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 50) + '>';
+
+  // Folder and text frame
+  s += rrectStroke(CX, 650, 700, 500, 48, AMBER, 6, 0.5);
+  s += rrect(CX, 500, 520, 100, 20, BLUE, 0.2);
+
+  // Coral Red barrier dropping from top of text box
+  var dropY = lerp(350, 500, easeOut(clamp(u * 2, 0, 1)));
+  s += '<rect x="' + (CX - 270) + '" y="' + (dropY - 50) + '" width="540" height="100" rx="16" fill="' + CORAL + '" opacity="0.9"/>';
+  
+  // Locked X icon on barrier
+  if (u > 0.4) {
+    var xop = smooth((u - 0.4) * 3);
+    s += line(CX - 30, dropY - 20, CX + 30, dropY + 20, WHITE, 8, xop);
+    s += line(CX + 30, dropY - 20, CX - 30, dropY + 20, WHITE, 8, xop);
+  }
+
+  // Blocked stickman gesture
+  s += stickman(CX, 1300, 'shrug', WHITE, 1);
+  s += line(CX - 40, 1150, CX + 40, 1100, CORAL, 6, 0.8); // blocked indicator
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND — Morphing to signal blue database grid */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Morph factor from rounded box to database wireframe grid
+  var morph = smooth(u);
+
+  // Background server grid lines appearing
+  for (var gx = 200; gx <= 880; gx += 170) {
+    s += line(gx, TOP + 100, gx, BOT - 100, BLUE, 2, 0.25 * morph);
+  }
+  for (var gy = 300; gy <= 1600; gy += 200) {
+    s += line(150, gy, 930, gy, BLUE, 2, 0.25 * morph);
+  }
+
+  // Central Database Core transforming from folder
+  var boxW = lerp(700, 800, morph);
+  var boxH = lerp(500, 1100, morph);
+  s += rrectStroke(CX, 900, boxW, boxH, lerp(48, 24, morph), BLUE, lerp(6, 4, morph), 0.85);
+
+  // Automated string tags flowing down inside the grid
+  for (var i = 0; i < 8; i++) {
+    var tagY = (300 + (i * 160) + (u * 400)) % 1300 + 250;
+    var tagW = 320 + (i * 30) % 200;
+    s += rrect(CX + ((i % 2 === 0) ? -160 : 160), tagY, tagW, 50, 12, BLUE, 0.45 * morph);
+    // binary/metadata dots
+    s += dot(CX + ((i % 2 === 0) ? -280 : 40), tagY, 8, WHITE, 0.6 * morph);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE — Uniform system labels collapse over stickman */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Structured background wires
+  for (var gx = 240; gx <= 840; gx += 200) {
+    s += line(gx, TOP, gx, BOT, BLUE, 2, 0.2);
+  }
+
+  // Stack of rigid blue system labels collapsing downward
+  var stackDrop = smooth(clamp(u * 1.5, 0, 1));
+  var baseY = lerp(300, 1100, stackDrop);
+  
+  for (var i = 0; i < 5; i++) {
+    var ly = baseY + (i * 110);
+    if (ly < 1500) {
+      s += rrect(CX, ly, 650, 80, 16, BLUE, 0.85);
+      // lock icon or system tag symbol on each bar
+      s += rrect(CX - 260, ly, 30, 30, 6, WHITE, 0.6);
+      s += line(CX - 200, ly - 15, CX - 100, ly - 15, WHITE, 4, 0.5);
+    }
+  }
+
+  // Stickman shrugging underneath the rigid stack
+  s += stickman(CX, 1600, 'shrug', WHITE, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE — Settling into clean home screen with blue systemic clarity */
+function scene6(u) {
+  var s = '';
+  var settle = smooth(u);
+  s += '<g ' + camera(lerp(1.05, 1.0, settle), 0, 0) + '>';
+
+  // Faint background grid of the home screen
+  for (var rx = 240; rx <= 840; rx += 300) {
+    for (var ry = 400; ry <= 1300; ry += 300) {
+      s += rrect(rx, ry, 160, 160, 36, BLUE, 0.25);
+    }
+  }
+
+  // Final calm Hero Folder Box with glowing blue system clarity
+  s += renderFolderBox(CX, 720, 340, 340, BLUE, 8, 0.95);
+  s += ring(CX, 720, 210, BLUE, 3, 0.4 + Math.sin(u * Math.PI * 2) * 0.2);
+
+  // Calm stickman observing below
+  s += stickman(CX, 1350, 'normal', WHITE, 1);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
