@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why App Notifications Feel So Urgent</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> underlying system / design loop
+var AMBER = "#F2A93B";              // warm amber -> human goal / focus / book
+var CORAL = "#FF5B5B";              // coral red -> urgent alert triggers / notification badges
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape helpers ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* stick figure / reader helper */
+function figureSitting(x, y, col, reading, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // head
+  g += dot(x, y - 130, 24, col);
+  // body
+  g += line(x, y - 106, x, y - 20, col, 8);
+  // legs sitting
+  g += line(x, y - 20, x - 70, y - 20, col, 8);
+  g += line(x - 70, y - 20, x - 70, y + 60, col, 8);
+  // arms holding book / desk
+  if (reading) {
+    g += line(x, y - 80, x + 60, y - 70, col, 8);
+    g += line(x + 60, y - 70, x + 90, y - 90, col, 8);
+    // book
+    g += '<path d="M ' + (x + 60) + ' ' + (y - 85) + ' L ' + (x + 90) + ' ' + (y - 105) + ' L ' + (x + 120) + ' ' + (y - 85) + ' L ' + (x + 90) + ' ' + (y - 65) + ' Z" fill="none" stroke="' + AMBER + '" stroke-width="6"/>';
+  } else {
+    g += line(x, y - 80, x + 50, y - 50, col, 8);
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES (0-10s, 10-20s, 20-30s, 30-40s, 40-50s, 50-60s)
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED — Reading book, coral red dot pops on phone */
+function scene1(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.08, smooth(u * 0.8));
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+  
+  // Ambient room lines / desk
+  s += line(180, 1200, 900, 1200, WHITE, 6, 0.3);
+  s += line(300, 1200, 300, 1500, WHITE, 6, 0.2);
+  s += line(780, 1200, 780, 1500, WHITE, 6, 0.2);
+
+  // Character reading with warm amber book glow
+  s += figureSitting(CX - 80, 1200, WHITE, true, 1.0);
+  s += ring(CX + 10, 1115, 45, AMBER, 3, 0.4 + 0.2 * Math.sin(u * Math.PI * 4));
+
+  // Phone resting on desk at right with flashing coral dot
+  var phoneX = 720, phoneY = 1130;
+  s += rrect(phoneX, phoneY, 110, 200, 20, WHITE, 0.25);
+  s += rrectStroke(phoneX, phoneY, 110, 200, 20, WHITE, 6, 0.8);
+  
+  var pulse = Math.sin(u * Math.PI * 6);
+  var dotOp = u > 0.3 ? (0.6 + 0.4 * pulse) : 0.2;
+  s += dot(phoneX + 30, phoneY - 60, 16, CORAL, dotOp);
+  if (u > 0.3) {
+    s += ring(phoneX + 30, phoneY - 60, 28 + 14 * (u % 0.5), CORAL, 3, Math.max(0, 1 - (u % 0.5) * 2));
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO — Tap phone, expands to fill central frame with trivial text */
+function scene2(u) {
+  var s = '';
+  // Hero element morph: phone outline expands from desk to central frame
+  var boxW = lerp(110, 720, smooth(u));
+  var boxH = lerp(200, 1200, smooth(u));
+  var boxX = lerp(720, CX, smooth(u));
+  var boxY = lerp(1130, CY, smooth(u));
+
+  s += '<g>';
+  // Background dimming as phone takes over
+  s += '<rect x="0" y="0" width="1080" height="1920" fill="#000000" opacity="' + (0.5 * smooth(u)) + '"/>';
+
+  // Expanding phone hero frame
+  s += rrect(boxX, boxY, boxW, boxH, 40, '#111318', 0.95 * smooth(u));
+  s += rrectStroke(boxX, boxY, boxW, boxH, 40, BLUE, 8, 0.95);
+
+  // Inside phone content (trivial text lines appearing)
+  if (u > 0.35) {
+    var textAlpha = smooth((u - 0.35) / 0.5);
+    var fx = boxX - 260, fy = boxY - 450;
+    s += dot(fx + 30, fy, 24, CORAL, textAlpha);
+    s += line(fx + 70, fy - 10, fx + 460, fy - 10, WHITE, 8, textAlpha);
+    s += line(fx + 70, fy + 20, fx + 320, fy + 20, DIM, 8, textAlpha);
+
+    // Trivial notification body lines
+    for (var i = 0; i < 5; i++) {
+      var ly = fy + 140 + i * 110;
+      s += rrect(boxX, ly, 580, 70, 16, BLUE, 0.15 * textAlpha);
+      s += rrectStroke(boxX, ly, 580, 70, 16, BLUE, 3, 0.4 * textAlpha);
+      s += line(boxX - 220, ly, boxX - 40, WHITE, 6, textAlpha);
+      s += line(boxX - 220, ly + 20, boxX + 120, ly + 20, DIM, 6, textAlpha);
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH — Multiple coral red notification banners cascade around stickman */
+function scene3(u) {
+  var s = '';
+  s += '<g>';
+  // Central stickman looking defensively around
+  s += figureSitting(CX, 1100, WHITE, false, 0.9);
+  // Head turns/tilts with surprise
+  var headX = CX + Math.sin(u * Math.PI * 6) * 15;
+  s += dot(headX, 1100 - 130, 24, WHITE);
+
+  // Cascading notification banners (hero element multiplied)
+  var nBanners = 6;
+  for (var i = 0; i < nBanners; i++) {
+    var p = (u * 1.5 + i * 0.16) % 1;
+    var by = lerp(TOP - 100, BOT + 100, p);
+    var bx = CX + (i % 2 === 0 ? -1 : 1) * (180 + (i * 37) % 120);
+    var op = Math.sin(p * Math.PI); // fade in and out at edges
+
+    s += rrect(bx, by, 420, 90, 18, '#1a1d26', 0.9 * op);
+    s += rrectStroke(bx, by, 420, 90, 18, CORAL, 4, op);
+    s += dot(bx - 160, by, 14, CORAL, op);
+    s += line(bx - 120, by - 10, bx + 140, by - 10, WHITE, 6, op);
+    s += line(bx - 120, by + 16, bx + 40, by + 16, DIM, 6, op);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND — Morphing into signal blue slot machine lever with random reward icons */
+function scene4(u) {
+  var s = '';
+  s += '<g>';
+  // Central machine casing
+  s += rrect(CX, CY - 50, 500, 900, 30, '#0a0d14', 0.95);
+  s += rrectStroke(CX, CY - 50, 500, 900, 30, BLUE, 8, 0.95);
+
+  // Slot reels / reward windows
+  for (var r = 0; r < 3; r++) {
+    var rx = CX - 150 + r * 150;
+    var ry = CY - 80;
+    s += rrect(rx, ry, 120, 240, 16, '#151922', 1);
+    s += rrectStroke(rx, ry, 120, 240, 16, WHITE, 3, 0.7);
+
+    // spinning random icons inside reels
+    var symbolSeed = Math.floor(u * 24 + r * 7) % 4;
+    var symCol = (symbolSeed === 0) ? CORAL : ((symbolSeed === 1) ? AMBER : BLUE);
+    s += ring(rx, ry, 32, symCol, 6, 0.9);
+    s += dot(rx, ry, 10, WHITE, 0.9);
+  }
+
+  // Slot machine lever on the right side
+  var leverPull = smooth(Math.min(1, (u % 0.35) * 3));
+  var handleY = lerp(CY - 300, CY + 150, leverPull);
+  s += line(CX + 250, CY - 300, CX + 380, handleY, BLUE, 12);
+  s += dot(CX + 380, handleY, 28, CORAL, 0.95);
+
+  // Mechanism label lines
+  s += line(CX - 180, CY + 300, CX + 180, CY + 300, BLUE, 4, 0.5);
+  s += line(CX - 120, CY + 350, CX + 120, CY + 350, WHITE, 4, 0.5);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE — Stickman's focus shatters into floating shards sucked into the phone */
+function scene5(u) {
+  var s = '';
+  var scale = lerp(1.0, 0.82, smooth(u));
+  s += '<g ' + camera(scale, 0, lerp(0, 80, smooth(u))) + '>';
+
+  // Central phone receiver target
+  s += rrect(CX, CY - 100, 360, 640, 32, '#11141c', 0.95);
+  s += rrectStroke(CX, CY - 100, 360, 640, 32, BLUE, 6, 0.9);
+
+  // Stickman in center fading / shattering
+  var figOp = Math.max(0.1, 1 - u * 0.8);
+  s += figureSitting(CX, CY + 300, WHITE, false, figOp);
+
+  // Floating attention shards getting sucked into phone center (CY - 100, CX)
+  var nShards = 18;
+  for (var i = 0; i < nShards; i++) {
+    var phase = (u * 1.8 + rnd(i)) % 1;
+    var startAngle = rnd(i + 13) * Math.PI * 2;
+    var startDist = lerp(600, 40, smooth(phase));
+    var sx = CX + Math.cos(startAngle) * startDist;
+    var sy = (CY + 250) + Math.sin(startAngle) * startDist;
+
+    var shardCol = (i % 3 === 0) ? AMBER : ((i % 3 === 1) ? CORAL : WHITE);
+    var shardSize = lerp(14, 4, phase);
+    s += rrect(sx, sy, shardSize * 2, shardSize, 4, shardCol, 1 - phase * 0.3);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE — Return to reading, phone glows red on desk, calmly ignored with tea */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(0.82, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, lerp(80, 0, smooth(u))) + '>';
+
+  // Ambient room desk
+  s += line(180, 1200, 900, 1200, WHITE, 6, 0.3);
+  s += line(300, 1200, 300, 1500, WHITE, 6, 0.2);
+  s += line(780, 1200, 780, 1500, WHITE, 6, 0.2);
+
+  // Character sitting calmly reading book & holding tea cup
+  s += figureSitting(CX - 80, 1200, WHITE, true, 1.0);
+  // Tea steam wisps
+  s += pathTag("M " + (CX + 20) + " " + 1100 + " Q " + (CX + 35) + " " + 1060 + " " + (CX + 15) + " " + 1020, WHITE, 3, 0.5);
+
+  // Phone resting on desk with transparent blue outline revealing internal wiring
+  var phoneX = 720, phoneY = 1130;
+  // Transparent glass phone frame
+  s += rrect(phoneX, phoneY, 110, 200, 20, '#0d1526', 0.85);
+  s += rrectStroke(phoneX, phoneY, 110, 200, 20, BLUE, 4, 0.9);
+
+  // Internal wiring / design loop graphics visible inside transparent phone
+  s += line(phoneX, phoneY - 70, phoneX, phoneY + 70, BLUE, 3, 0.7);
+  s += ring(phoneX, phoneY - 20, 22, BLUE, 2, 0.7);
+  s += ring(phoneX, phoneY + 40, 16, CORAL, 2, 0.8);
+
+  // Red alert flashing on phone, but calmly ignored
+  s += dot(phoneX + 30, phoneY - 60, 14, CORAL, 0.9);
+  s += ring(phoneX + 30, phoneY - 60, 24 + 10 * (u % 0.6), CORAL, 2, Math.max(0, 1 - (u % 0.6) * 1.6));
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

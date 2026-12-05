@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why You Always Get the Last Parking Spot</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+var LX = 372, RX = 708;
+var CARY = 1120;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> parking grid / slots
+var AMBER = "#F2A93B";              // warm amber  -> driver / desire
+var CORAL = "#FF5B5B";              // coral red   -> empty spaces slipping away
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function chevron(x, y, size, col, op) {
+  var d = "M " + (x - size) + " " + (y + size * 0.55) + " L " + x + " " + (y - size * 0.55) + " L " + (x + size) + " " + (y + size * 0.55);
+  return pathTag(d, col, 14, op);
+}
+
+/* boxy car outline with stick-figure driver */
+function car(x, y, col, lookBack, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += '<rect x="' + (x - 66) + '" y="' + (y - 34) + '" width="132" height="76" rx="22" fill="none" stroke="' + col + '" stroke-width="10"/>';
+  g += dot(x, y - 58, 17, col);
+  g += dot(x - 42, y + 46, 11, col);
+  g += dot(x + 42, y + 46, 11, col);
+  if (lookBack) g += line(x, y - 58, x - 26, y - 44, WHITE, 7);
+  g += '</g>';
+  return g;
+}
+
+/* persistent parking lot grid infrastructure */
+function guideTracks(op) {
+  op = (op == null ? 0.16 : op);
+  return rrect(LX, (TOP + BOT) / 2, 96, BOT - TOP, 48, BLUE, op) +
+         rrect(RX, (TOP + BOT) / 2, 96, BOT - TOP, 48, BLUE, op);
+}
+
+function laneDashes(x, phase, col, op) {
+  var g = '', gap = 150, dash = 66;
+  var off = (phase % 1) * gap;
+  for (var y = TOP - gap + off; y < BOT; y += gap) {
+    var a = Math.max(y, TOP), b = Math.min(y + dash, BOT);
+    if (b > a) g += line(x, a, x, b, col, 8, op);
+  }
+  return g;
+}
+
+function perspective(op) {
+  op = (op == null ? 0.12 : op);
+  var vy = 60;
+  return line(LX, BOT, CX - 30, vy, WHITE, 2, op) +
+         line(RX, BOT, CX + 30, vy, WHITE, 2, op) +
+         line(LX - 150, BOT, CX - 90, vy, WHITE, 2, op * 0.6) +
+         line(RX + 150, BOT, CX + 90, vy, WHITE, 2, op * 0.6);
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES (0 to 60s)
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU / NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.06, 1.0, smooth(u * 0.9));
+  var driftY = lerp(-24, 0, smooth(u * 0.9));
+  s += '<g ' + camera(scale, 0, driftY) + '>';
+  s += perspective(0.10);
+  s += guideTracks();
+  var fade = ramp(u, 0.0, 0.3);
+  s += line(LX, TOP, LX, BOT, WHITE, 7, 0.85 * (0.5 + 0.5 * fade));
+  s += line(RX, TOP, RX, BOT, WHITE, 7, 0.85 * (0.5 + 0.5 * fade));
+  s += laneDashes(LX, u * 1.6, WHITE, 0.22);
+  s += laneDashes(RX, u * 1.6 + 0.4, WHITE, 0.22);
+
+  // crowded lot static slots in background
+  for (var i = 0; i < 6; i++) {
+    var y = BOT - 90 - i * 260 - u * 50 + rnd(i) * 40;
+    while (y < TOP) y += (BOT - TOP);
+    s += rrect(RX, y, 120, 180, 16, CORAL, 0.85);
+  }
+  var bob = Math.sin(u * Math.PI * 3) * 5;
+  s += car(LX, CARY + bob, AMBER, false, 1);
+
+  // searching scan chevrons
+  for (var c = 0; c < 3; c++) {
+    var cp = (u * 2 + c / 3) % 1;
+    s += chevron(LX, CARY - 96 - cp * 150, 26, AMBER, (1 - cp) * 0.7);
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  var shake = Math.sin(u * 42) * 3 * pulse(u, 0.18, 0.14);
+  s += '<g ' + camera(1.0, shake, 0) + '>';
+  s += guideTracks();
+  s += line(LX, TOP, LX, BOT, WHITE, 7, 0.85);
+  s += line(RX, TOP, RX, BOT, WHITE, 7, 0.85);
+
+  s += laneDashes(LX, u * 2.2, WHITE, 0.20);
+  s += laneDashes(RX, u * 3.4, WHITE, 0.20);
+
+  // packed coral spaces rushing past
+  for (var i = 0; i < 8; i++) {
+    var yr = BOT - 60 - i * 220 - u * 350 + rnd(i) * 50;
+    while (yr < TOP) yr += (BOT - TOP);
+    s += rrect(RX, yr, 130, 160, 16, CORAL, 0.9);
+    s += rrect(LX, yr - 110, 130, 160, 16, CORAL, 0.9);
+  }
+
+  s += car(LX, CARY, AMBER, true, 1);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += guideTracks();
+  s += line(LX, TOP, LX, BOT, WHITE, 7, 0.85);
+  s += line(RX, TOP, RX, BOT, WHITE, 7, 0.85);
+  s += laneDashes(LX, u * 1.4, WHITE, 0.16);
+  s += laneDashes(RX, u * 1.4 + 0.5, WHITE, 0.16);
+
+  // rival cars snapping up blue slots with coral regret flash
+  for (var i = 0; i < 5; i++) {
+    var y1 = BOT - 100 - i * 320 - u * 70 + rnd(i) * 40;
+    s += rrect(RX, y1, 130, 180, 16, BLUE, 0.9);
+    if (u > 0.3 && u < 0.6) {
+      s += rrect(RX, y1, 140, 190, 18, CORAL, 0.5 * (1 - Math.abs(u - 0.45) * 3));
+    }
+  }
+  s += car(LX, CARY, AMBER, false, 1);
+  s += line(LX, CARY - 58, LX + 6, CARY - 86, WHITE, 7, 0.9);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += guideTracks();
+  s += line(LX, TOP, LX, BOT, WHITE, 4, 0.30);
+  s += line(RX, TOP, RX, BOT, WHITE, 4, 0.30);
+
+  // Target slot precisely opening as car dot exits/enters
+  var slotY = CARY - 120;
+  var openProg = smooth(ramp(u, 0.4, 0.7));
+  var slotCol = openProg > 0.5 ? BLUE : CORAL;
+  s += rrect(RX, slotY, 140, 200, 20, slotCol, 0.95);
+  
+  if (openProg > 0.5) {
+    s += ring(RX, slotY, 70 + (u - 0.5) * 120, BLUE, 4, clamp(1 - (u - 0.5) * 2, 0, 1));
+  }
+
+  // departing car dot exiting frame
+  var exitY = lerp(slotY, TOP - 100, smooth(ramp(u, 0.1, 0.5)));
+  s += dot(RX, exitY, 22, WHITE, 0.9);
+
+  s += car(LX, CARY, AMBER, false, 1);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  var scale = lerp(1.0, 0.8, smooth(u));
+  s += '<g ' + camera(scale, 0, lerp(0, 90, smooth(u))) + '>';
+  s += guideTracks(0.12);
+
+  var baseY = 1520;
+  var colX = CX, nCoral = 12;
+  var prog = smooth(ramp(u, 0.05, 0.82)) * nCoral;
+  var stacked = Math.floor(prog);
+
+  for (var i = 0; i < nCoral; i++) {
+    var slotY = baseY - i * 66;
+    if (i < stacked) {
+      s += '<rect x="' + (colX - 110) + '" y="' + (slotY - 28) + '" width="220" height="54" rx="10" fill="' + CORAL + '" opacity="0.9"/>';
+    } else {
+      var fp = clamp(prog - i, 0, 1);
+      if (fp > 0) {
+        var fx = lerp(LX, colX, easeOut(fp));
+        var fy = lerp(baseY - 240 - rnd(i) * 260, slotY, easeOut(fp));
+        s += line(fx, fy - 34, fx, fy + 34, DIM, 8, 0.85);
+      }
+    }
+  }
+  s += rrectStroke(colX, baseY - nCoral * 33 + 20, 232, nCoral * 66 + 10, 12, DIM, 3, 0.4);
+
+  s += car(CX, baseY + 140, AMBER, false, 1);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN / CHANGE */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(0.8, 1.0, smooth(clamp(u / 0.7, 0, 1)));
+  s += '<g ' + camera(scale, 0, lerp(90, 0, smooth(u))) + '>';
+
+  s += guideTracks(0.25);
+  s += line(LX, TOP, LX, BOT, WHITE, 7, 0.85);
+  s += line(RX, TOP, RX, BOT, WHITE, 7, 0.85);
+
+  var targetY = CARY - 100;
+  s += rrect(RX, targetY, 150, 210, 22, BLUE, 0.95);
+
+  var arr = smooth(clamp(u / 0.6, 0, 1));
+  var carX = lerp(LX, RX, arr);
+  var carY = lerp(CARY + 200, targetY, arr);
+
+  s += car(carX, carY, AMBER, false, 1);
+
+  if (arr > 0.9) {
+    var haloPulse = ring(RX, targetY, 60 + Math.sin(u * Math.PI * 6) * 15, AMBER, 6, clamp((u - 0.6) * 2.5, 0, 0.8));
+    s += haloPulse;
+  }
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
