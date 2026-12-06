@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why App Icons Have So Many Shapes</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;           // platform-safe vertical band
+var DUR = 60;
+window.__duration = DUR;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> system grid / standard
+var AMBER = "#F2A93B";              // warm amber -> user focus / stickman
+var CORAL = "#FF5B5B";              // coral red -> developer breakout / creativity
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape helpers ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* Stickman observer */
+function stickman(x, y, col, pointing, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += dot(x, y - 90, 22, col); // head
+  g += line(x, y - 68, x, y, col, 8); // torso
+  g += line(x, y - 40, x - 30, y - 20, col, 7); // left arm
+  if (pointing) {
+    g += line(x, y - 40, x + 45, y - 75, col, 7); // pointing right arm
+  } else {
+    g += line(x, y - 40, x + 30, y - 10, col, 7); // right arm resting
+  }
+  g += line(x, y, x - 22, y + 60, col, 8); // left leg
+  g += line(x, y, x + 22, y + 60, col, 8); // right leg
+  g += '</g>';
+  return g;
+}
+
+/* Icon tile shapes generator */
+function iconTile(x, y, size, rad, col, type, sw, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  if (type === 'squircle') {
+    g += '<rect x="' + (x - size/2) + '" y="' + (y - size/2) + '" width="' + size + '" height="' + size + '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + (sw || 8) + '"/>';
+    g += dot(x, y, size * 0.2, col);
+  } else if (type === 'circle') {
+    g += ring(x, y, size/2, col, sw || 8);
+    g += '<rect x="' + (x - size*0.2) + '" y="' + (y - size*0.2) + '" width="' + (size*0.4) + '" height="' + (size*0.4) + '" rx="4" fill="' + col + '"/>';
+  } else if (type === 'shield') {
+    var d = "M " + x + " " + (y - size/2) + " L " + (x + size/2) + " " + (y - size*0.2) + " L " + (x + size/2) + " " + (y + size*0.3) + " Q " + x + " " + (y + size/2) + " " + (x - size/2) + " " + (y + size/2) + " L " + (x - size/2) + " " + (y - size*0.2) + " Z";
+    g += pathTag(d, col, sw || 8);
+  } else if (type === 'pill') {
+    g += '<rect x="' + (x - size*0.35) + '" y="' + (y - size/2) + '" width="' + (size*0.7) + '" height="' + size + '" rx="' + (size*0.35) + '" fill="none" stroke="' + col + '" stroke-width="' + (sw || 8) + '"/>';
+    g += line(x - size*0.15, y, x + size*0.15, y, col, sw || 6);
+  } else { // default square/diamond
+    g += '<rect x="' + (x - size/2) + '" y="' + (y - size/2) + '" width="' + size + '" height="' + size + '" rx="12" fill="none" stroke="' + col + '" stroke-width="' + (sw || 8) + '"/>';
+    g += line(x - size*0.25, y - size*0.25, x + size*0.25, y + size*0.25, col, sw || 6);
+    g += line(x + size*0.25, y - size*0.25, x - size*0.25, y + size*0.25, col, sw || 6);
+  }
+  g += '</g>';
+  return g;
+}
+
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED — chaotic scrolling phone grid of icons */
+function scene1(u) {
+  var s = '';
+  var panY = u * 200;
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  // Background phone screen frame bounds
+  s += rrectStroke(CX, (TOP+BOT)/2, 880, BOT - TOP - 40, 48, DIM, 4, 0.3);
+
+  // Chaotic grid of icons scrolling up
+  var cols = 4;
+  var startX = CX - 300;
+  var startY = TOP + 120 + panY;
+  var types = ['squircle', 'circle', 'shield', 'pill', 'square'];
+
+  for (var row = -1; row < 8; row++) {
+    for (var col = 0; col < cols; col++) {
+      var ix = startX + col * 200;
+      var iy = startY + row * 220;
+      // wrap vertically for continuous scroll feel
+      while (iy < TOP + 60) iy += 2000;
+      while (iy > BOT - 100) iy -= 2000;
+
+      var idxSeed = row * 4 + col;
+      var tName = types[Math.floor(rnd(idxSeed) * types.length)];
+      var isHero = (idxSeed === 7); // One specific amber hero tile
+      var colChoice = isHero ? AMBER : (rnd(idxSeed + 5) > 0.5 ? BLUE : WHITE);
+      var sz = isHero ? 130 : 110;
+
+      s += iconTile(ix, iy, sz, 28, colChoice, tName, 8, isHero ? 0.95 : 0.6);
+      if (isHero) {
+        // Glowing aura around the hero tile to spot it
+        s += ring(ix, iy, 80, AMBER, 3, 0.6 + Math.sin(u * Math.PI * 4) * 0.3);
+      }
+    }
+  }
+
+  // Stickman observer at bottom
+  s += stickman(CX - 220, BOT - 180, AMBER, false, 0.9);
+  // Swipe gesture indicator arc
+  s += pathTag("M " + (CX - 120) + " " + (BOT - 160) + " Q " + CX + " " + (BOT - 220) + " " + (CX + 120) + " " + (BOT - 160), AMBER, 4, 0.7);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO — zooming into central tile turning signal blue */
+function scene2(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.4, smooth(u));
+  var shiftY = lerp(0, -120, smooth(u));
+  s += '<g ' + camera(zoom, 0, shiftY) + '>';
+
+  // Faded background grid
+  for (var r = 0; r < 4; r++) {
+    for (var c = 0; c < 3; c++) {
+      var gx = CX + (c - 1) * 240;
+      var gy = CY + (r - 1.5) * 260;
+      if (c === 0 && r === 1) continue; // skip center hero
+      s += iconTile(gx, gy, 110, 26, DIM, 'squircle', 6, 0.25);
+    }
+  }
+
+  // Hero tile in center morphing to signal blue & clean geometry
+  var morph = smooth(ramp(u, 0.2, 0.8));
+  var currentSquareSize = lerp(130, 220, morph);
+  var currentRadius = lerp(28, 50, morph);
+  var activeColor = (u < 0.5) ? AMBER : BLUE;
+
+  s += '<rect x="' + (CX - currentSquareSize/2) + '" y="' + (CY - currentSquareSize/2) + '" width="' + currentSquareSize + '" height="' + currentSquareSize + '" rx="' + currentRadius + '" fill="none" stroke="' + activeColor + '" stroke-width="12"/>';
+  
+  // Inner glyph aligning to exact geometry
+  s += rrect(CX, CY, currentSquareSize * 0.45, currentSquareSize * 0.45, 16, activeColor, 0.8);
+
+  // Stickman pointing at the center tile
+  s += stickman(CX - 320, CY + 180, AMBER, true, 0.95);
+  
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH — rigid signal blue bounding box drops over the hero tile */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.4, 0, -120) + '>';
+
+  // Center hero tile
+  s += '<rect x="' + (CX - 110) + '" y="' + (CY - 110) + '" width="220" height="220" rx="50" fill="none" stroke="' + AMBER + '" stroke-width="12"/>';
+  s += rrect(CX, CY, 100, 100, 16, AMBER, 0.8);
+
+  // Rigid signal blue bounding box dropping from top
+  var dropProg = easeOut(ramp(u, 0.1, 0.5));
+  var boxY = lerp(-400, CY, dropProg);
+  var boxSize = 280;
+
+  // Pulse resistance effect when box hits tile
+  var pulseScale = 1.0;
+  if (dropProg >= 1.0) {
+    pulseScale = 1.0 + Math.sin((u - 0.5) * Math.PI * 6) * 0.05 * (1 - (u-0.5)*2);
+  }
+
+  s += '<g transform="translate(' + CX + ' ' + boxY + ') scale(' + pulseScale + ') translate(' + (-CX) + ' ' + (-CY) + ')">';
+  s += '<rect x="' + (CX - boxSize/2) + '" y="' + (CY - boxSize/2) + '" width="' + boxSize + '" height="' + boxSize + '" rx="36" fill="none" stroke="' + BLUE + '" stroke-width="10" stroke-dasharray="24 16"/>';
+  // Corner constraint brackets
+  var bLen = 40;
+  var half = boxSize / 2 + 15;
+  s += pathTag("M " + (CX - half) + " " + (CY - half + bLen) + " L " + (CX - half) + " " + (CY - half) + " L " + (CX - half + bLen) + " " + (CY - half), BLUE, 8);
+  s += pathTag("M " + (CX + half) + " " + (CY - half + bLen) + " L " + (CX + half) + " " + (CY - half) + " L " + (CX + half - bLen) + " " + (CY - half), BLUE, 8);
+  s += pathTag("M " + (CX - half) + " " + (CY + half - bLen) + " L " + (CX - half) + " " + (CY + half) + " L " + (CX - half + bLen) + " " + (CY + half), BLUE, 8);
+  s += pathTag("M " + (CX + half) + " " + (CY + half - bLen) + " L " + (CX + half) + " " + (CY + half) + " L " + (CX + half - bLen) + " " + (CY + half), BLUE, 8);
+  s += '</g>';
+
+  // System guide grid lines in background
+  s += line(CX - 300, TOP, CX - 300, BOT, BLUE, 2, 0.2);
+  s += line(CX + 300, TOP, CX + 300, BOT, BLUE, 2, 0.2);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND — hero tile sprouts coral red arms and pushes past blue box */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.2, 0, -60) + '>';
+
+  // Static/shrinking signal blue box
+  var boxSize = 280;
+  s += '<rect x="' + (CX - boxSize/2) + '" y="' + (CY - boxSize/2) + '" width="' + boxSize + '" height="' + boxSize + '" rx="36" fill="none" stroke="' + BLUE + '" stroke-width="8" stroke-dasharray="16 12" opacity="0.6"/>';
+
+  // Hero tile expanding with coral red breakout energy
+  var expand = smooth(ramp(u, 0.15, 0.75));
+  var currentSize = lerp(220, 340, expand);
+  var currentRadius = lerp(50, 20, expand);
+
+  // Coral breakout glow/burst
+  s += '<rect x="' + (CX - currentSize/2) + '" y="' + (CY - currentSize/2) + '" width="' + currentSize + '" height="' + currentSize + '" rx="' + currentRadius + '" fill="none" stroke="' + CORAL + '" stroke-width="14"/>';
+  
+  // Developer creative shape elements bursting out
+  s += rrect(CX, CY, currentSize * 0.6, currentSize * 0.6, 24, CORAL, 0.9);
+
+  // Sprouting creative arms/spikes pushing past boundary
+  var armLen = expand * 90;
+  s += line(CX - boxSize/2, CY, CX - boxSize/2 - armLen, CY, CORAL, 12);
+  s += line(CX + boxSize/2, CY, CX + boxSize/2 + armLen, CY, CORAL, 12);
+  s += line(CX, CY - boxSize/2, CX, CY - boxSize/2 - armLen, CORAL, 12);
+  s += line(CX, CY + boxSize/2, CX, CY + boxSize/2 + armLen, CORAL, 12);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE — vibrating stalemate between blue box and coral tile */
+function scene5(u) {
+  var s = '';
+  var shakeX = Math.sin(u * 60) * 8 * pulse(u, 0.5, 0.4);
+  var shakeY = Math.cos(u * 50) * 6 * pulse(u, 0.5, 0.4);
+  s += '<g ' + camera(1.2, shakeX, -60 + shakeY) + '>';
+
+  // Pulsing compression/expansion cycle
+  var pulseCycle = Math.sin(u * Math.PI * 6) * 15;
+  var boxSz = 280 + pulseCycle;
+  var tileSz = 320 - pulseCycle;
+
+  // Signal blue container box
+  s += '<rect x="' + (CX - boxSz/2) + '" y="' + (CY - boxSz/2) + '" width="' + boxSz + '" height="' + boxSz + '" rx="32" fill="none" stroke="' + BLUE + '" stroke-width="10"/>';
+
+  // Coral red resisting tile
+  s += '<rect x="' + (CX - tileSz/2) + '" y="' + (CY - tileSz/2) + '" width="' + tileSz + '" height="' + tileSz + '" rx="24" fill="none" stroke="' + CORAL + '" stroke-width="12"/>';
+  s += rrect(CX, CY, 160, 160, 20, CORAL, 0.85);
+
+  // Tension force vectors (arrows pushing against each other)
+  s += pathTag("M " + (CX - 180) + " " + (CY - 220) + " L " + (CX - 230) + " " + (CY - 220) + " L " + (CX - 205) + " " + (CY - 240), BLUE, 6);
+  s += pathTag("M " + (CX + 180) + " " + (CY - 220) + " L " + (CX + 230) + " " + (CY - 220) + " L " + (CX + 205) + " " + (CY - 240), BLUE, 6);
+  s += line(CX - 180, CY - 220, CX + 180, CY - 220, BLUE, 4);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE — full settled grid view, hero tile gives a wave */
+function scene6(u) {
+  var s = '';
+  var unzoom = lerp(1.2, 1.0, smooth(ramp(u, 0.1, 0.6)));
+  var unshiftY = lerp(-60, 0, smooth(ramp(u, 0.1, 0.6)));
+  s += '<g ' + camera(unzoom, 0, unshiftY) + '>';
+
+  // Full device screen frame
+  s += rrectStroke(CX, (TOP+BOT)/2, 900, BOT - TOP - 20, 52, DIM, 4, 0.4);
+
+  // Settled home screen grid containing mixed shapes (coexisting)
+  var layout = [
+    {x: CX - 260, y: CY - 360, type: 'squircle', col: BLUE, sz: 140, rad: 32},
+    {x: CX,       y: CY - 360, type: 'circle',   col: WHITE, sz: 140, rad: 70},
+    {x: CX + 260, y: CY - 360, type: 'shield',   col: BLUE, sz: 140, rad: 28},
+
+    // Persistent hero tile in center (now permanently altered: coral/amber hybrid shape)
+    {x: CX - 260, y: CY - 80,  type: 'pill',     col: CORAL, sz: 140, rad: 45},
+    {x: CX,       y: CY - 80,  type: 'custom',   col: CORAL, sz: 170, rad: 24}, // Hero tile
+    {x: CX + 260, y: CY - 80,  type: 'squircle', col: BLUE, sz: 140, rad: 32},
+
+    {x: CX - 260, y: CY + 200, type: 'circle',   col: WHITE, sz: 140, rad: 70},
+    {x: CX,       y: CY + 200, type: 'shield',   col: BLUE, sz: 140, rad: 28},
+    {x: CX + 260, y: CY + 200, type: 'pill',     col: AMBER, sz: 140, rad: 45}
+  ];
+
+  for (var i = 0; i < layout.length; i++) {
+    var it = layout[i];
+    if (it.type === 'custom') {
+      // The hero tile with a small wave antenna / indicator
+      s += '<rect x="' + (it.x - it.sz/2) + '" y="' + (it.y - it.sz/2) + '" width="' + it.sz + '" height="' + it.sz + '" rx="' + it.rad + '" fill="none" stroke="' + it.col + '" stroke-width="12"/>';
+      s += rrect(it.x, it.y, it.sz * 0.45, it.sz * 0.45, 12, it.col, 0.9);
+      // Small waving gesture line above hero tile
+      var waveAngle = Math.sin(u * Math.PI * 6) * 15;
+      s += '<g transform="translate(' + (it.x + it.sz*0.4) + ' ' + (it.y - it.sz*0.4) + ') rotate(' + waveAngle + ')">';
+      s += line(0, 0, 30, -30, WHITE, 6);
+      s += '</g>';
+    } else {
+      s += iconTile(it.x, it.y, it.sz, it.rad, it.col, it.type, 8, 0.85);
+    }
+  }
+
+  // Stickman observer at bottom looking at screen calmly
+  s += stickman(CX, BOT - 180, AMBER, false, 0.95);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

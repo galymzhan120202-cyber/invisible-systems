@@ -1,0 +1,15 @@
+{
+  "id": "why-museum-exhibits-force-you-down-one-path",
+  "slug": "2026-12-06__why-museum-exhibits-force-you-down-one-path",
+  "title_working": "Why Museum Exhibits Force You Down One Path",
+  "system": "pathfinding and crowd control design in public spaces",
+  "cluster": "traffic-and-crowds",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-06T15:32:23+00:00",
+  "produced_at": "2026-12-06T15:34:37+00:00",
+  "verify": "PASS",
+  "takeaway": "Single-file galleries turn accidental traffic jams into predictable, uninterrupted waves of visitors.",
+  "animation_source": "llm"
+}

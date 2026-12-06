@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You swipe across your phone home screen every single day, trying to spot the exact app you need in a crowded grid.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "You want a neat, clean layout where every single icon matches the exact same geometry and shape.",
+    "rate": "+5%",
+    "start": 10.2
+  },
+  {
+    "id": "scene-03",
+    "text": "The platform designers built a strict invisible grid to force order, trying to contain every icon inside a matching box.",
+    "rate": "+5%",
+    "start": 20.1
+  },
+  {
+    "id": "scene-04",
+    "text": "But developers want your attention, so they bend the rules, pushing outside the boundary to break the rigid geometric grid.",
+    "rate": "+5%",
+    "start": 30.0
+  },
+  {
+    "id": "scene-05",
+    "text": "The result is a constant tug of war between system rules and creative survival in a tiny digital marketplace.",
+    "rate": "+5%",
+    "start": 39.9
+  },
+  {
+    "id": "scene-06",
+    "text": "Next time you look at your screen, you will see the invisible battle for your attention happening right inside every single tile.",
+    "rate": "+5%",
+    "start": 49.8
+  }
+]

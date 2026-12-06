@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Museum Exhibits Force You Down One Path</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#4C86F0";
+var AMBER = "#F2A93B";
+var CORAL = "#FF5B5B";
+
+var DUR = 60;
+window.__duration = DUR;
+
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+function visitor(x, y, col, starSize, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // head
+  g += dot(x, y - 50, 18, col);
+  // body
+  g += line(x, y - 32, x, y + 25, col, 8);
+  // arms
+  g += line(x - 22, y - 10, x + 22, y - 10, col, 7);
+  // legs
+  g += line(x, y + 25, x - 18, y + 75, col, 8);
+  g += line(x, y + 25, x + 18, y + 75, col, 8);
+  // glowing amber star of curiosity
+  if (starSize > 0) {
+    var sx = x + 35, sy = y - 30;
+    g += ring(sx, sy, starSize * 1.6, AMBER, 2, 0.4);
+    g += dot(sx, sy, starSize, AMBER, 0.95);
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.1, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  // Wide open gallery room boundary
+  s += rrectStroke(CX, (TOP + BOT) / 2, 920, BOT - TOP - 40, 32, WHITE, 4, 0.35);
+  // Floor grid dots
+  for (var x = 240; x <= 840; x += 150) {
+    for (var y = 300; y <= 1600; y += 220) {
+      s += dot(x, y, 4, DIM, 0.3);
+    }
+  }
+  var vx = CX + Math.sin(u * Math.PI * 2) * 80;
+  var vy = CY + Math.cos(u * Math.PI) * 40;
+  s += visitor(vx, vy, WHITE, 12, 1);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += rrectStroke(CX, (TOP + BOT) / 2, 920, BOT - TOP - 40, 32, WHITE, 4, 0.2);
+  
+  // Signal-blue partition walls sliding inward
+  var pIn = smooth(ramp(u, 0.05, 0.4));
+  var corridorW = lerp(920, 260, pIn);
+  
+  s += rrectStroke(CX, (TOP + BOT) / 2, corridorW, BOT - TOP - 100, 20, BLUE, 8, 0.9);
+  s += rrect(CX - corridorW/2, (TOP + BOT)/2, 20, BOT - TOP - 100, 8, BLUE, 0.4);
+  s += rrect(CX + corridorW/2, (TOP + BOT)/2, 20, BOT - TOP - 100, 8, BLUE, 0.4);
+
+  // Chevron guiding flow down the narrow corridor
+  for (var i = 0; i < 5; i++) {
+    var cy = TOP + 200 + ((i * 300 - u * 400) % 1300);
+    if (cy > TOP + 100 && cy < BOT - 100) {
+      s += pathTag("M " + (CX - 40) + " " + cy + " L " + CX + " " + (cy - 30) + " L " + (CX + 40) + " " + cy, BLUE, 6, 0.7);
+    }
+  }
+
+  var vY = lerp(CY, CY + 300, smooth(u));
+  s += visitor(CX, vY, WHITE, 10, 1);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Narrow corridor continuing
+  s += rrectStroke(CX, (TOP + BOT) / 2, 260, BOT - TOP - 100, 20, BLUE, 6, 0.5);
+
+  // Coral-red dead-end pockets branching out
+  var pocketOpen = smooth(ramp(u, 0.1, 0.4));
+  var pocketW = 200 * pocketOpen;
+  s += rrect(CX - 130 - pocketW/2, CY - 200, pocketW, 120, 12, CORAL, 0.85);
+  s += rrect(CX + 130 + pocketW/2, CY + 200, pocketW, 120, 12, CORAL, 0.85);
+
+  // Barrier crosses blocking them
+  s += line(CX - 130, CY - 260, CX - 130, CY - 140, WHITE, 8, 0.9);
+  s += line(CX + 130, CY + 140, CX + 130, CY + 260, WHITE, 8, 0.9);
+
+  // Visitor bumping sideways and leaning
+  var bump = Math.sin(u * Math.PI * 6) * 15 * (u < 0.7 ? 1 : 0);
+  s += visitor(CX + bump, CY + 50, WHITE, 8, 1);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  var scale = lerp(1.0, 0.65, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+
+  // Overhead blue wireframe map / serpentine conduit
+  s += rrectStroke(CX, (TOP + BOT) / 2, 900, 1500, 40, BLUE, 6, 0.8);
+  
+  var pathD = "M 300 1500 L 300 450 Q 300 300 450 300 L 630 300 Q 780 300 780 450 L 780 850 Q 780 950 630 950 L 450 950 Q 300 950 300 1100 L 300 1500";
+  s += pathTag(pathD, BLUE, 24, 0.4);
+  s += pathTag(pathD, WHITE, 6, 0.9);
+
+  // Multiple dots circulating
+  for (var i = 0; i < 12; i++) {
+    var pt = (u * 1.5 + i / 12) % 1;
+    var px = CX + Math.sin(pt * Math.PI * 4) * 200;
+    var py = CY + Math.cos(pt * Math.PI * 4) * 500;
+    s += dot(px, py, 12, AMBER, 0.9);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  var slideX = lerp(0, -300, smooth(u));
+  s += '<g ' + camera(1.0, slideX, 0) + '>';
+
+  // Ordered serpentine physical corridors with marching visitors
+  var pathD = "M 300 1500 L 300 450 Q 300 300 450 300 L 630 300 Q 780 300 780 450 L 780 850 Q 780 950 630 950 L 450 950 Q 300 950 300 1100 L 300 1500";
+  s += pathTag(pathD, BLUE, 120, 0.25);
+  s += pathTag(pathD, WHITE, 6, 0.8);
+
+  for (var j = 0; j < 8; j++) {
+    var progress = (u * 0.8 + j / 8) % 1;
+    var mx = CX + Math.sin(progress * Math.PI * 4) * 200;
+    var my = CY + Math.cos(progress * Math.PI * 4) * 500;
+    s += visitor(mx, my, WHITE, 6, 0.85);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN / CHANGE */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(0.65, 1.0, smooth(u));
+  s += '<g ' + camera(scale, lerp(-300, 0, smooth(u)), 0) + '>';
+
+  // Back to entrance layout with persistent blue floor guide lines
+  s += rrectStroke(CX, (TOP + BOT) / 2, 920, BOT - TOP - 40, 32, WHITE, 4, 0.4);
+  s += rrectStroke(CX, (TOP + BOT) / 2, 260, BOT - TOP - 100, 20, BLUE, 6, 0.7);
+
+  for (var x = 240; x <= 840; x += 150) {
+    for (var y = 300; y <= 1600; y += 220) {
+      s += dot(x, y, 4, BLUE, 0.5);
+    }
+  }
+
+  s += visitor(CX, CY + 300, WHITE, 10, 1);
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  var stage = document.getElementById("stage");
+  if (stage) {
+    stage.innerHTML = SCENES[idx](u);
+  }
+}
+
+window.__seek = function(s) { render(s); };
+
+function boot() {
+  render(0);
+  window.__ready = true;
+}
+
+if (document.readyState === "complete") {
+  boot();
+} else {
+  window.addEventListener("load", boot);
+  setTimeout(function() {
+    if (!window.__ready) boot();
+  }, 1000);
+}
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

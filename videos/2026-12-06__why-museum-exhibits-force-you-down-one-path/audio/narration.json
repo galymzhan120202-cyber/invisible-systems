@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You walk into a vast, open museum gallery, eager to wander wherever your curiosity leads you first.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "Suddenly, a series of low partitions and angled walls funnel you away from the center into a narrow channel.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You try to cut across the room to bypass the slow cluster ahead, but dead ends block every direct shortcut.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "The floor layout is a single engineered loop designed to control the exact speed and spacing of every visitor.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "By trading your absolute freedom of movement, the gallery eliminates bottlenecks and sudden crowd crushes entirely.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Next time you follow the maze, you will see the invisible walls guiding your journey from start to finish.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]
