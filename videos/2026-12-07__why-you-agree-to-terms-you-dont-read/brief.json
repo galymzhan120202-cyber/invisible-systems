@@ -1,0 +1,15 @@
+{
+  "id": "why-you-agree-to-terms-you-dont-read",
+  "slug": "2026-12-07__why-you-agree-to-terms-you-dont-read",
+  "title_working": "Why You Agree to Terms You Don't Read",
+  "system": "information overload and delegation of trust",
+  "cluster": "institutions-and-bureaucracy",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-07T19:07:46+00:00",
+  "produced_at": "2026-12-07T19:10:20+00:00",
+  "verify": "PASS",
+  "takeaway": "Lengthy legal agreements are not meant to be read by humans, but rather function as a liability shield designed to offload institutional risk onto everyday users.",
+  "animation_source": "llm"
+}

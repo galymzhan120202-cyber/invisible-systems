@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why the Gym Towel is Always Gone</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> laundry machine / shelf system
+var AMBER = "#F2A93B";              // warm amber -> viewer / gym-goer
+var CORAL = "#FF5B5B";              // coral red -> empty rack / scarcity illusion
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function chevron(x, y, size, col, op) {
+  var d = "M " + (x - size) + " " + (y + size * 0.55) + " L " + x + " " + (y - size * 0.55) + " L " + (x + size) + " " + (y + size * 0.55);
+  return pathTag(d, col, 10, op);
+}
+
+/* stick figure with optional towel under arm */
+function stickman(x, y, col, scale, hasTowel, op) {
+  op = (op == null ? 1 : op);
+  scale = scale || 1;
+  var g = '<g transform="translate(' + x + ' ' + y + ') scale(' + scale + ')" opacity="' + op + '">';
+  // head
+  g += dot(0, -150, 24, col);
+  // body
+  g += line(0, -126, 0, -20, col, 10);
+  // legs
+  g += line(0, -20, -35, 60, col, 10);
+  g += line(0, -20, 35, 60, col, 10);
+  // arms
+  g += line(0, -100, -35, -40, col, 10);
+  g += line(0, -100, 35, -40, col, 10);
+  if (hasTowel) {
+    g += '<rect x="15" y="-55" width="46" height="24" rx="6" fill="' + AMBER + '" opacity="0.95"/>';
+  }
+  g += '</g>';
+  return g;
+}
+
+/* folded towel stack */
+function towelStack(x, y, count, w, h, col, op) {
+  var g = '';
+  for (var i = 0; i < count; i++) {
+    var ty = y - i * (h + 8);
+    g += '<rect x="' + (x - w/2) + '" y="' + (ty - h/2) + '" width="' + w + '" height="' + h + '" rx="8" fill="' + col + '" opacity="' + (op == null ? 0.9 : op) + '"/>';
+    g += '<line x1="' + (x - w/2 + 15) + '" y1="' + ty + '" x2="' + (x + w/2 - 15) + '" y2="' + ty + '" stroke="#000000" stroke-width="4" opacity="0.3"/>';
+  }
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES (0-60s)
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var camX = lerp(-120, 0, smooth(u * 0.8));
+  s += '<g ' + camera(1.0, camX, 0) + '>';
+  // gym floor & back wall guide
+  s += line(80, 1500, 1000, 1500, WHITE, 6, 0.4);
+  s += line(80, TOP, 80, 1500, WHITE, 4, 0.2);
+  s += line(1000, TOP, 1000, 1500, WHITE, 4, 0.2);
+
+  // turnstile barrier
+  s += rrect(240, 1320, 30, 240, 10, DIM, 0.7);
+  s += line(240, 1200, 320, 1200, BLUE, 8, 0.9);
+
+  // walking stickman
+  var walkCycle = Math.sin(u * Math.PI * 8) * 15;
+  var manX = lerp(120, 640, smooth(u));
+  s += stickman(manX, 1420 + walkCycle * 0.3, AMBER, 1, false, 1);
+
+  // glowing shelf ahead with fresh towel stack
+  var shelfX = 860, shelfY = 1200;
+  s += rrectStroke(shelfX, shelfY, 200, 360, 16, BLUE, 6, 0.8);
+  s += line(shelfX - 100, shelfY, shelfX + 100, shelfY, BLUE, 4, 0.8);
+  s += line(shelfX - 100, shelfY - 120, shelfX + 100, shelfY - 120, BLUE, 4, 0.8);
+  
+  // fresh stack
+  s += towelStack(shelfX, shelfY - 60, 5, 140, 32, WHITE, 0.9);
+
+  // welcoming glow aura
+  s += ring(shelfX, shelfY - 60, 120 + Math.sin(u * 6) * 10, BLUE, 3, 0.3);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += line(80, 1500, 1000, 1500, WHITE, 6, 0.4);
+
+  // bare wire rack in coral red
+  var shelfX = 640, shelfY = 1100;
+  s += rrectStroke(shelfX, shelfY, 240, 480, 20, CORAL, 8, 0.9);
+  s += line(shelfX - 120, shelfY - 160, shelfX + 120, shelfY - 160, CORAL, 6, 0.8);
+  s += line(shelfX - 120, shelfY, shelfX + 120, shelfY, CORAL, 6, 0.8);
+  s += line(shelfX - 120, shelfY + 160, shelfX + 120, shelfY + 160, CORAL, 6, 0.8);
+
+  // empty wire grid pattern inside
+  for (var i = -80; i <= 80; i += 40) {
+    s += line(shelfX + i, shelfY - 220, shelfX + i, shelfY + 220, CORAL, 2, 0.3);
+  }
+
+  // stickman reaching out, hands empty
+  var manX = 320;
+  s += stickman(manX, 1420, AMBER, 1, false, 1);
+  // reach arm forward
+  s += line(manX, 1320, shelfX - 130, 1200, AMBER, 10);
+
+  // question / empty indicator popup
+  var popOp = smooth(ramp(u, 0.2, 0.5));
+  if (popOp > 0) {
+    s += ring(shelfX, shelfY - 320, 50, CORAL, 4, popOp);
+    s += pathTag("M " + (shelfX - 15) + " " + (shelfY - 340) + " Q " + shelfX + " " + (shelfY - 380) + " " + (shelfX + 15) + " " + (shelfY - 330) + " L " + shelfX + " " + (shelfY - 315), CORAL, 8, popOp);
+    s += dot(shelfX, shelfY - 295, 6, CORAL, popOp);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.25, smooth(u * 0.5));
+  s += '<g ' + camera(zoom, 120, -100) + '>';
+  s += line(80, 1500, 1000, 1500, WHITE, 6, 0.3);
+
+  var shelfX = 640, shelfY = 1100;
+  s += rrectStroke(shelfX, shelfY, 240, 480, 20, CORAL, 8, 0.9);
+  
+  // thinking stickman head & scratching gesture
+  var manX = 360;
+  s += stickman(manX, 1420, AMBER, 1, false, 1);
+  // arm scratching head
+  s += line(manX, 1320, manX - 10, 1250, AMBER, 10);
+  s += line(manX - 10, 1250, manX + 20, 1270, AMBER, 10);
+
+  // morphing icon above head: question mark transforming into broken coral gear
+  var morph = smooth(ramp(u, 0.3, 0.7));
+  var iconX = manX, iconY = 1180;
+  
+  if (morph < 0.5) {
+    s += ring(iconX, iconY, 40, AMBER, 4, 0.9);
+    s += chevron(iconX, iconY, 18, AMBER, 0.9);
+  } else {
+    // broken gear in coral red
+    s += ring(iconX, iconY, 44, CORAL, 8, 0.9);
+    for (var a = 0; a < 6; a++) {
+      var ang = a * Math.PI / 3;
+      var x1 = iconX + Math.cos(ang) * 44;
+      var y1 = iconY + Math.sin(ang) * 44;
+      var x2 = iconX + Math.cos(ang) * 60;
+      var y2 = iconY + Math.sin(ang) * 60;
+      s += line(x1, y1, x2, y2, CORAL, 8, 0.9);
+    }
+    // crack line through gear
+    s += line(iconX - 25, iconY - 25, iconX + 25, iconY + 25, WHITE, 6, 0.9);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // laundry tumbler & conveyor belt structure in signal blue
+  s += rrect(CX, 1300, 800, 300, 40, BLUE, 0.25);
+  s += rrectStroke(CX, 1300, 800, 300, 40, BLUE, 8, 0.9);
+
+  // spinning drum circles inside tumbler
+  var drumSpin = u * Math.PI * 12;
+  s += ring(CX - 220, 1300, 100, BLUE, 6, 0.8);
+  s += ring(CX + 220, 1300, 100, BLUE, 6, 0.8);
+  s += line(CX - 220 - Math.cos(drumSpin)*80, 1300 - Math.sin(drumSpin)*80, CX - 220 + Math.cos(drumSpin)*80, 1300 + Math.sin(drumSpin)*80, BLUE, 6, 0.8);
+  s += line(CX + 220 - Math.sin(drumSpin)*80, 1300 - Math.cos(drumSpin)*80, CX + 220 + Math.sin(drumSpin)*80, 1300 + Math.cos(drumSpin)*80, BLUE, 6, 0.8);
+
+  // conveyor belt path up to shelf
+  s += pathTag("M 240 1150 L 240 600 Q 240 450 390 450 L 690 450 Q 840 450 840 600 L 840 1150", BLUE, 10, 0.7);
+
+  // flooding white towels moving up conveyor
+  var nTowels = 12;
+  for (var i = 0; i < nTowels; i++) {
+    var p = (u * 2.5 + i / nTowels) % 1;
+    // map along loop
+    var tx = 0, ty = 0;
+    if (p < 0.35) {
+      tx = 240;
+      ty = lerp(1150, 600, p / 0.35);
+    } else if (p < 0.65) {
+      tx = lerp(240, 840, (p - 0.35) / 0.3);
+      ty = lerp(600, 600, (p - 0.35) / 0.3);
+    } else {
+      tx = 840;
+      ty = lerp(600, 1150, (p - 0.65) / 0.35);
+    }
+    s += '<rect x="' + (tx - 45) + '" y="' + (ty - 18) + '" width="90" height="36" rx="6" fill="' + WHITE + '" opacity="0.95"/>';
+  }
+
+  // crowd silhouettes rushing at bottom
+  for (var c = 0; c < 6; c++) {
+    var cx = 150 + c * 150 + Math.sin(u * 10 + c) * 15;
+    s += stickman(cx, 1700, DIM, 0.8, false, 0.6);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  var camZoom = lerp(1.0, 0.9, smooth(u));
+  s += '<g ' + camera(camZoom, 0, 50) + '>';
+
+  // blue conveyor lines flattening into a timeline axis
+  var axisY = 1350;
+  s += line(120, axisY, 960, axisY, BLUE, 6, 0.8);
+
+  // peak arrival curve drawn in coral/amber over timeline
+  var pathD = "M 120 " + axisY;
+  for (var x = 120; x <= 960; x += 30) {
+    var nx = (x - 120) / 840;
+    // bell curve peaking around middle (rush hour)
+    var bell = Math.exp(-Math.pow((nx - 0.5) * 3, 2)) * 380;
+    s += dot(x, axisY - bell, 6, CORAL, 0.85);
+    pathD += " L " + x + " " + (axisY - bell);
+  }
+  s += pathTag(pathD, CORAL, 4, 0.5);
+
+  // shrinking & shattering white rectangles into tiny dots
+  var shatterProg = smooth(ramp(u, 0.2, 0.8));
+  var gridW = 500, gridH = 260;
+  var gx = CX, gy = 720;
+  
+  if (shatterProg < 1) {
+    var sizeFactor = lerp(1, 0.2, shatterProg);
+    s += towelStack(gx, gy, 4, 180 * sizeFactor, 40 * sizeFactor, WHITE, 1 - shatterProg);
+  }
+
+  // particle scatter
+  var nParts = 35;
+  for (var i = 0; i < nParts; i++) {
+    var px = gx + (rnd(i) - 0.5) * 500 * shatterProg;
+    var py = gy + (rnd(i + 15) - 0.5) * 300 * shatterProg + shatterProg * 200;
+    var op = clamp(1 - shatterProg, 0, 1);
+    s += dot(px, py, lerp(8, 3, shatterProg), WHITE, op);
+  }
+
+  // stickman holding empty hands, looking puzzled
+  var manX = CX;
+  s += stickman(manX, 1600, AMBER, 1, false, 1);
+  // empty hands up
+  s += line(manX - 35, 1500, manX - 70, 1460, AMBER, 10);
+  s += line(manX + 35, 1500, manX + 70, 1460, AMBER, 10);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  var push = smooth(ramp(u, 0.0, 0.8));
+  var scale = lerp(0.9, 1.05, push);
+  s += '<g ' + camera(scale, 0, lerp(50, -40, push)) + '>';
+
+  // gym floor line restored
+  s += line(80, 1500, 1000, 1500, WHITE, 6, 0.8);
+  s += line(80, TOP, 80, 1500, WHITE, 4, 0.3);
+  s += line(1000, TOP, 1000, 1500, WHITE, 4, 0.3);
+
+  // shelf in background with small amber glow
+  var shelfX = 860, shelfY = 1200;
+  s += rrectStroke(shelfX, shelfY, 200, 360, 16, DIM, 6, 0.5);
+  s += towelStack(shelfX, shelfY - 60, 2, 140, 32, CORAL, 0.6); // still sparse
+
+  // stickman walking calmly past carrying his OWN rolled towel under arm
+  var walkX = lerp(300, 580, smooth(u));
+  s += stickman(walkX, 1420, AMBER, 1, true, 1);
+
+  // small warm amber glow aura on stickman / towel
+  s += ring(walkX + 35, 1370, 40 + Math.sin(u * 8) * 8, AMBER, 3, 0.6);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

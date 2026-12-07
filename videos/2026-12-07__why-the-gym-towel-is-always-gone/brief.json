@@ -1,0 +1,15 @@
+{
+  "id": "why-the-gym-towel-is-always-gone",
+  "slug": "2026-12-07__why-the-gym-towel-is-always-gone",
+  "title_working": "Why the Gym Towel is Always Gone",
+  "system": "demand vs. predictable supply at peak times",
+  "cluster": "queues-and-waiting",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-07T19:05:40+00:00",
+  "produced_at": "2026-12-07T19:07:44+00:00",
+  "verify": "PASS",
+  "takeaway": "Peak-hour crowding creates temporary scarcity even when total supply matches daily demand.",
+  "animation_source": "llm"
+}

@@ -1,0 +1,15 @@
+{
+  "id": "why-your-browser-tabs-collapse",
+  "slug": "2026-12-07__why-your-browser-tabs-collapse",
+  "title_working": "Why Your Browser Tabs Collapse",
+  "system": "resource management on limited devices",
+  "cluster": "platforms-and-algorithms",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-07T19:03:19+00:00",
+  "produced_at": "2026-12-07T19:05:37+00:00",
+  "verify": "PASS",
+  "takeaway": "Your device drops background tabs to prevent total memory failure.",
+  "animation_source": "llm"
+}

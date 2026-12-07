@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why You Agree to Terms You Don't Read</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+var STICKY = 1350;                  /* stickman resting vertical position */
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              /* muted grey */
+var BLUE  = "#4C86F0";              /* signal blue -> legal document / system */
+var AMBER = "#F2A93B";              /* warm amber -> user / goal / stickman */
+var CORAL = "#FF5B5B";              /* coral red -> liability wall / scrolling streak */
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* stick-figure user */
+function stickman(x, y, col, pose, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // head
+  g += dot(x, y - 90, 22, col);
+  // torso
+  g += line(x, y - 68, x, y + 10, col, 8);
+  
+  if (pose === 'reach') {
+    // reaching forward / pressing button
+    g += line(x, y - 40, x + 50, y - 40, col, 8);
+    g += line(x, y + 10, x - 20, y + 90, col, 8);
+    g += line(x, y + 10, x + 25, y + 90, col, 8);
+  } else if (pose === 'scroll') {
+    // frantic scrolling arms
+    g += line(x, y - 40, x - 35, y - 60, col, 8);
+    g += line(x, y - 40, x + 35, y - 20, col, 8);
+    g += line(x, y + 10, x - 25, y + 90, col, 8);
+    g += line(x, y + 10, x + 25, y + 90, col, 8);
+  } else if (pose === 'push') {
+    // pushed back / shielding
+    g += line(x, y - 40, x - 45, y - 20, col, 8);
+    g += line(x, y - 40, x + 40, y - 40, col, 8);
+    g += line(x, y + 10, x - 30, y + 90, col, 8);
+    g += line(x, y + 10, x + 30, y + 90, col, 8);
+  } else {
+    // standard standing
+    g += line(x, y - 40, x - 30, y, col, 8);
+    g += line(x, y - 40, x + 30, y, col, 8);
+    g += line(x, y + 10, x - 20, y + 90, col, 8);
+    g += line(x, y + 10, x + 20, y + 90, col, 8);
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED — endless gray legal text wall + stickman clicking install */
+function scene1(u) {
+  var s = '';
+  var panY = lerp(0, 180, smooth(u));
+  s += '<g ' + camera(1.0, 0, panY) + '>';
+  
+  // Massive background document scroll
+  s += rrect(CX, 900, 720, 1600, 24, BLUE, 0.2);
+  
+  // Document text lines (gray rows)
+  for (var i = 0; i < 28; i++) {
+    var lineY = 200 + i * 55;
+    var lineW = 540 + (i % 3) * 60 - (i % 5) * 40;
+    s += rrect(CX, lineY, lineW, 14, 6, DIM, 0.4);
+  }
+
+  // Giant amber install button near the bottom
+  var btnY = 1580;
+  var btnPulse = 1 + 0.05 * Math.sin(u * Math.PI * 4);
+  s += '<g transform="translate(' + CX + ' ' + btnY + ') scale(' + btnPulse + ')">';
+  s += rrect(0, 0, 420, 90, 45, AMBER, 0.95);
+  s += '</g>';
+
+  // Stickman standing at the bottom looking up
+  s += stickman(CX - 180, STICKY, AMBER, 'reach', 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO — fast vertical pan tracking scrolling motion with coral streak */
+function scene2(u) {
+  var s = '';
+  var scrollY = lerp(180, 1100, smooth(u));
+  s += '<g ' + camera(1.0, 0, scrollY) + '>';
+
+  // Endless document continuing downward
+  s += rrect(CX, 1400, 720, 2400, 24, BLUE, 0.22);
+  for (var j = 0; j < 45; j++) {
+    var ly = 200 + j * 55;
+    var lw = 480 + (j * 37) % 180;
+    s += rrect(CX, ly, lw, 14, 6, DIM, 0.35);
+  }
+
+  // Coral red scrolling highlight streak
+  var streakY = lerp(400, 1600, easeOut(u));
+  s += rrect(CX, streakY, 660, 120, 16, CORAL, 0.4);
+
+  // Stickman frantically scrolling
+  s += stickman(CX - 220, STICKY - 200 + scrollY * 0.3, AMBER, 'scroll', 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH — check box interface & false security anchor */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Background UI frame
+  s += rrect(CX, 960, 760, 1200, 32, BLUE, 0.15);
+  s += rrectStroke(CX, 960, 760, 1200, 32, BLUE, 4, 0.5);
+
+  // Glowing anchor icon / checkbox interface in center
+  var cbPulse = 1 + 0.08 * Math.sin(u * Math.PI * 6);
+  s += '<g transform="translate(' + CX + ' 800) scale(' + cbPulse + ')">';
+  s += rrect(0, 0, 180, 180, 32, BLUE, 0.3);
+  s += rrectStroke(0, 0, 180, 180, 32, AMBER, 6, 0.9);
+  // Checkmark inside
+  s += pathTag("M -30 0 L -10 25 L 45 -30", AMBER, 12, 0.9);
+  s += '</g>';
+
+  // Supporting fake agreement lines
+  for (var i = 0; i < 6; i++) {
+    s += rrect(CX, 1080 + i * 70, 560, 18, 6, DIM, 0.5);
+  }
+
+  // Stickman trusting and pointing/looking toward confirmation
+  s += stickman(CX, STICKY, AMBER, 'reach', 1);
+  s += line(CX, STICKY - 80, CX, STICKY - 180, WHITE, 6, 0.8); // pointing up
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND — text folds outward into heavy signal blue liability shield */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  var morph = smooth(ramp(u, 0.1, 0.7));
+  
+  // Document lines flattening / folding
+  var docW = lerp(760, 320, morph);
+  var docH = lerp(1200, 700, morph);
+  s += rrect(CX, 900, docW, docH, lerp(32, 160, morph), BLUE, lerp(0.15, 0.45, morph));
+  s += rrectStroke(CX, 900, docW, docH, lerp(32, 160, morph), BLUE, 8, 0.85);
+
+  // The true shield emblem appearing in center
+  var shieldScale = lerp(0.5, 1.2, morph);
+  s += '<g transform="translate(' + CX + ' 900) scale(' + shieldScale + ')">';
+  s += ring(0, 0, 140, WHITE, 8, 0.9 * morph);
+  s += pathTag("M -50 -20 L -10 30 L 60 -40", BLUE, 12, morph);
+  s += '</g>';
+
+  // Stickman stepping back, realizing
+  var stickX = lerp(CX, CX - 280, morph);
+  s += stickman(stickX, STICKY, AMBER, 'push', 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE — personal data icons drop away into dark void */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Solid signal blue liability shield anchored center
+  s += rrect(CX, 880, 340, 720, 160, BLUE, 0.5);
+  s += rrectStroke(CX, 880, 340, 720, 160, BLUE, 8, 0.9);
+  s += ring(CX, 750, 60, WHITE, 6, 0.8);
+
+  // Dropping personal data / ownership icons
+  var nIcons = 5;
+  for (var i = 0; i < nIcons; i++) {
+    var dropProg = smooth(clamp((u - i * 0.12) / 0.5, 0, 1));
+    if (dropProg > 0) {
+      var ix = CX + (i % 2 === 0 ? 1 : -1) * (120 + i * 35);
+      var iy = lerp(800, 1750, easeIn(dropProg));
+      var op = 1 - dropProg;
+      s += rrect(ix, iy, 70, 70, 14, CORAL, op);
+      s += dot(ix, iy, 12, WHITE, op);
+    }
+  }
+
+  // Stickman pushed further left by the heavy weight
+  s += stickman(CX - 340, STICKY, AMBER, 'push', 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE — transparent red fault lines, confident final pose */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  var reveal = smooth(ramp(u, 0.1, 0.6));
+
+  // Dim background document safely framing
+  s += rrect(CX, 960, 680, 1300, 28, BLUE, 0.12);
+  
+  // Transparent red fault lines slicing through the text
+  for (var i = 0; i < 5; i++) {
+    var fy = 400 + i * 260;
+    var fw = lerp(0, 600, reveal);
+    s += line(CX - fw/2, fy, CX + fw/2, fy + 40, CORAL, 6, 0.7 * reveal);
+  }
+
+  // Confident enlightened stickman standing tall in center
+  s += stickman(CX, STICKY, AMBER, 'stand', 1);
+  
+  // Subtle glowing halo / confidence ring around head
+  var haloOp = smooth(ramp(u, 0.4, 0.8));
+  if (haloOp > 0) {
+    s += ring(CX, STICKY - 90, 50, AMBER, 4, haloOp * 0.7);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

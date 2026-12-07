@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You swipe into the gym after a long workday, ready for a hard session, craving that clean stack of fresh towels waiting for you.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "You walk straight to the shelf, but instead of white linen, you find empty wire racks staring back at you in total silence.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You assume the front desk simply forgot to order enough stock, or perhaps someone walked out with an armful of extras.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "The real mechanism is a rush hour wave. Fifty people arrive at once, grabbing towels faster than the laundry machine can wash and dry them.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "The cost of this timing gap is frustration. The total inventory is mathematically correct for the day, but poorly matched to human habits.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Tomorrow evening you will see the empty shelf again, but now you see the wave behind it, and you bring your own from home.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]
