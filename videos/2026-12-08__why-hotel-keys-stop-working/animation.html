@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Hotel Keys Stop Working</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> clock / system
+var AMBER = "#F2A93B";              // warm amber  -> card / user goal
+var CORAL = "#FF5B5B";              // coral red   -> error / lockout
+
+var DUR = 60;
+window.__duration = DUR;
+
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* stick figure helper */
+function person(x, y, col, scale, op) {
+  scale = scale || 1;
+  op = op == null ? 1 : op;
+  var g = '<g opacity="' + op + '" transform="translate(' + x + ' ' + y + ') scale(' + scale + ')">';
+  g += dot(0, -220, 32, col);                         // head
+  g += line(0, -188, 0, -70, col, 10);                // torso
+  g += line(0, -150, -50, -90, col, 8);               // left arm
+  g += line(0, -150, 50, -90, col, 8);                // right arm
+  g += line(0, -70, -35, 0, col, 9);                  // left leg
+  g += line(0, -70, 35, 0, col, 9);                   // right leg
+  g += '</g>';
+  return g;
+}
+
+/* persistent card / morphing hero element */
+function cardHero(x, y, w, h, col, angle, op) {
+  op = op == null ? 1 : op;
+  return '<g opacity="' + op + '" transform="translate(' + x + ' ' + y + ') rotate(' + (angle || 0) + ')">' +
+         rrect(0, 0, w, h, 14, col, 0.95) +
+         rrectStroke(0, 0, w, h, 14, WHITE, 3, 0.6) +
+         line(-w/3, -h/4, w/3, -h/4, WHITE, 6, 0.5) +
+         '</g>';
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* SCENE 1 (0-10s): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.08, smooth(u * 0.8));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  // door frame
+  s += rrectStroke(CX, 960, 500, 1400, 30, WHITE, 8, 0.85);
+  s += rrect(CX, 960, 470, 1370, 20, "#111116", 1);
+  // door handle & reader pad
+  var doorX = CX + 160;
+  s += rrect(doorX, 960, 70, 180, 12, DIM, 0.4);
+  var flash = Math.floor(u * 12) % 2 === 0 && u > 0.35 ? CORAL : DIM;
+  s += rrect(doorX, 920, 44, 44, 8, flash, 0.9);
+  s += line(doorX, 1000, doorX, 1060, WHITE, 10);
+
+  // stick figure pressing card
+  s += person(CX - 120, 1100, WHITE, 1, 0.95);
+  var cardX = lerp(CX - 80, doorX - 40, smooth(u * 1.5));
+  s += cardHero(cardX, 1020, 70, 110, AMBER, -15, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO */
+function scene2(u) {
+  var s = '';
+  var shake = Math.sin(u * 50) * 4 * (u > 0.1 && u < 0.4 ? 1 : 0);
+  s += '<g ' + camera(1.05, shake, 0) + '>';
+  s += rrectStroke(CX, 960, 500, 1400, 30, WHITE, 8, 0.85);
+  s += rrect(CX, 960, 470, 1370, 20, "#111116", 1);
+
+  var doorX = CX + 160;
+  s += rrect(doorX, 960, 70, 180, 12, DIM, 0.4);
+  s += rrect(doorX, 920, 44, 44, 8, CORAL, 0.9);
+  // handle pulled down slightly
+  s += pathTag("M " + doorX + " 1000 Q " + (doorX + 30) + " 1040 " + (doorX + 40) + " 1080", WHITE, 10);
+
+  s += person(CX - 120, 1100, WHITE, 1, 0.95);
+  s += cardHero(CX - 50, 1030, 70, 110, AMBER, 0, 1);
+
+  // question marks floating up
+  if (u > 0.3) {
+    var qy = 1100 - (u - 0.3) * 400;
+    s += pathTag("M " + (CX - 150) + " " + qy + " C " + (CX - 120) + " " + (qy - 40) + " " + (CX - 180) + " " + (qy - 60) + " " + (CX - 150) + " " + (qy - 90), AMBER, 8, clamp((1 - u), 0, 1));
+    s += dot(CX - 150, qy - 110, 8, AMBER, clamp((1 - u), 0, 1));
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH (Naive) */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.1, 0, 0) + '>';
+  s += person(CX, 1150, WHITE, 1.1, 0.9);
+
+  // smartphone in hand
+  var phoneX = CX - 80, phoneY = 950;
+  s += rrect(phoneX, phoneY, 110, 200, 20, DIM, 0.5);
+  s += rrect(phoneX, phoneY, 94, 180, 12, "#000000", 1);
+
+  // card rubbing motion across phone
+  var rub = Math.sin(u * Math.PI * 8) * 40;
+  s += cardHero(phoneX + rub, phoneY - 20, 70, 110, AMBER, 25, 1);
+
+  // magnetic waves in coral red
+  if (u > 0.3) {
+    for (var i = 0; i < 3; i++) {
+      var r = 30 + i * 40 + ((u * 100) % 40);
+      s += ring(phoneX, phoneY, r, CORAL, 4, clamp(1 - (r / 150), 0, 1));
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND (System) */
+function scene4(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.4, smooth(u));
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+
+  // card opening into an internal schematic view
+  var cw = lerp(220, 600, smooth(u));
+  var ch = lerp(360, 900, smooth(u));
+  s += rrect(CX, 960, cw, ch, 30, "#111116", 0.95);
+  s += rrectStroke(CX, 960, cw, ch, 30, BLUE, 6, 1);
+
+  if (u > 0.3) {
+    // internal clock face & expiration timestamp lines
+    s += ring(CX, 860, 140, BLUE, 8, smooth(ramp(u, 0.3, 0.6)));
+    var handAngle = lerp(0, Math.PI * 1.5, smooth(ramp(u, 0.4, 0.9)));
+    s += line(CX, 860, CX + Math.cos(handAngle) * 90, 860 + Math.sin(handAngle) * 90, WHITE, 8, 1);
+    s += dot(CX, 860, 12, BLUE, 1);
+
+    // data code bars
+    for (var i = 0; i < 5; i++) {
+      var barW = 200 + rnd(i) * 150;
+      s += rrect(CX, 1100 + i * 50, barW, 20, 6, WHITE, 0.4 + rnd(i)*0.4);
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE (Cost) */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // blue grid of hotel doors in background
+  for (var x = 200; x <= 880; x += 340) {
+    for (var y = 400; y <= 1500; y += 550) {
+      s += rrectStroke(x, y, 240, 420, 20, BLUE, 4, 0.35);
+      s += rrect(x + 70, y + 100, 30, 30, 6, BLUE, 0.5); // locked indicator
+    }
+  }
+
+  // central converging multi-key ring collapsing into single card
+  var nKeys = 8;
+  for (var k = 0; k < nKeys; k++) {
+    var angle = (k / nKeys) * Math.PI * 2 + u * Math.PI;
+    var dist = lerp(350, 0, smooth(u));
+    var kx = CX + Math.cos(angle) * dist;
+    var ky = CY + Math.sin(angle) * dist;
+    if (dist > 10) {
+      s += cardHero(kx, ky, 50, 80, AMBER, angle * 57.3, 0.7);
+    }
+  }
+
+  // final single clean card in center
+  if (u > 0.7) {
+    s += cardHero(CX, CY, 160, 260, AMBER, 0, smooth(ramp(u, 0.7, 0.9)));
+    s += ring(CX, CY - 40, 50, BLUE, 6, smooth(ramp(u, 0.7, 0.9)));
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(1.2, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+
+  // reception desk icon in background
+  s += rrect(CX, 1300, 700, 160, 24, DIM, 0.3);
+  s += ring(CX, 1100, 60, BLUE, 6, 0.8); // glowing desk lamp/sign
+
+  // stick figure walking back calmly
+  var figX = lerp(200, CX - 100, smooth(u));
+  s += person(figX, 1400, WHITE, 1, 1);
+
+  // holding updated glowing amber card
+  s += cardHero(figX + 50, 1310, 60, 90, AMBER, 15, 1);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+window.__seek = function (s) { render(s); };
+
+function boot() {
+  render(0);
+  window.__ready = true;
+}
+
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else {
+  boot();
+}
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

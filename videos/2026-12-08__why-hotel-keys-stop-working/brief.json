@@ -1,0 +1,15 @@
+{
+  "id": "why-hotel-keys-stop-working",
+  "slug": "2026-12-08__why-hotel-keys-stop-working",
+  "title_working": "Why Hotel Keys Stop Working",
+  "system": "scheduled expiration and reset mechanisms",
+  "cluster": "rules-and-defaults",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-08T18:07:32+00:00",
+  "produced_at": "2026-12-08T18:10:38+00:00",
+  "verify": "PASS",
+  "takeaway": "Your key card stops working because it is not a physical key, but a temporary authorization pass timed to your exact checkout hour.",
+  "animation_source": "llm"
+}

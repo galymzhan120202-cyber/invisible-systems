@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Coffee Shops Use Different Cups</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#4C86F0";
+var AMBER = "#F2A93B";
+var CORAL = "#FF5B5B";
+
+var DUR = 60;
+window.__duration = DUR;
+window.__ready = false;
+
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+function stickFigure(x, y, col, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += dot(x, y - 110, 24, col); // head
+  g += line(x, y - 86, x, y - 10, col, 8); // body
+  g += line(x, y - 60, x - 45, y - 20, col, 8); // arms
+  g += line(x, y - 60, x + 45, y - 20, col, 8);
+  g += line(x, y - 10, x - 30, y + 60, col, 8); // legs
+  g += line(x, y - 10, x + 30, y + 60, col, 8);
+  g += '</g>';
+  return g;
+}
+
+function cupShape(x, y, w, h, thick, col, op) {
+  op = (op == null ? 1 : op);
+  var hw = w / 2;
+  var d = "M " + (x - hw) + " " + (y - h/2) +
+          " L " + (x + hw) + " " + (y - h/2) +
+          " L " + (x + hw * 0.75) + " " + (y + h/2) +
+          " L " + (x - hw * 0.75) + " " + (y + h/2) + " Z";
+  var lid = "M " + (x - hw * 1.1) + " " + (y - h/2) +
+            " L " + (x + hw * 1.1) + " " + (y - h/2) +
+            " M " + x + " " + (y - h/2) + " L " + x + " " + (y - h/2 - 20);
+  return '<g opacity="' + op + '">' +
+         pathTag(d, col, thick) +
+         pathTag(lid, col, thick * 0.8) +
+         '</g>';
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* SCENE 1 (0-10s): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += rrect(CX, (TOP+BOT)/2, 800, BOT-TOP, 40, BLUE, 0.08);
+  
+  // stickman holding a paper cup
+  var figX = CX - 180, figY = 1100;
+  s += stickFigure(figX, figY, WHITE, 0.9);
+  
+  var cupX = figX + 60, cupY = figY - 30;
+  s += cupShape(cupX, cupY, 90, 130, 8, AMBER, 1);
+  // steam lines
+  for (var i = 0; i < 3; i++) {
+    var sp = (u * 2 + i * 0.33) % 1;
+    var sy = cupY - 90 - sp * 100;
+    var sx = cupX + Math.sin(sp * Math.PI * 2 + i) * 15;
+    s += pathTag("M " + sx + " " + sy + " Q " + (sx + 10) + " " + (sy - 25) + " " + (sx - 5) + " " + (sy - 50), AMBER, 4, (1 - sp) * 0.8);
+  }
+
+  // ambient decorative grid / rings top and bottom
+  for (var r = 0; r < 4; r++) {
+    s += ring(CX, TOP + 120 + r * 60, 400 + r * 40, WHITE, 2, 0.05);
+    s += ring(CX, BOT - 120 - r * 60, 400 + r * 40, WHITE, 2, 0.05);
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO */
+function scene2(u) {
+  var s = '';
+  var zoom = lerp(1.2, 1.0, smooth(u));
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+  
+  // multiple cups sliding in from right to left
+  var cups = [
+    { type: 'paper', w: 80, h: 120, col: AMBER, offX: -300 },
+    { type: 'plastic', w: 100, h: 140, col: DIM, offX: -100 },
+    { type: 'ceramic', w: 130, h: 150, col: WHITE, offX: 120 },
+    { type: 'heavy', w: 160, h: 160, col: BLUE, offX: 340 }
+  ];
+
+  var progress = smooth(clamp(u * 1.5, 0, 1));
+  for (var i = 0; i < cups.length; i++) {
+    var c = cups[i];
+    var startX = W + 200 + i * 100;
+    var targetX = CX + c.offX;
+    var curX = lerp(startX, targetX, progress);
+    var bob = Math.sin(u * Math.PI * 4 + i) * 10;
+    
+    s += cupShape(curX, CY + bob, c.w, c.h, 10, c.col, 0.9);
+    s += rrect(curX, CY + c.h/2 + 50, 100, 20, 6, c.col, 0.3);
+  }
+  
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 40 * Math.sin(u * Math.PI), 0) + '>';
+  
+  var cupX = CX, cupY = CY + 100;
+  s += cupShape(cupX, cupY, 140, 180, 10, WHITE, 0.9);
+  
+  // coral red question mark and lid highlight
+  var qAlpha = smooth(ramp(u, 0.2, 0.8));
+  s += ring(cupX, cupY - 140, 50, CORAL, 6, qAlpha);
+  s += pathTag("M " + (cupX - 15) + " " + (cupY - 165) + " C " + (cupX - 15) + " " + (cupY - 195) + " " + (cupX + 25) + " " + (cupY - 195) + " " + (cupX + 25) + " " + (cupY - 160) + " C " + (cupX + 25) + " " + (cupY - 140) + " " + cupX + " " + (cupY - 140) + " " + cupX + " " + (cupY - 120), CORAL, 8, qAlpha);
+  s += dot(cupX, cupY - 100, 8, CORAL, qAlpha);
+
+  // insulation heat waves trapped inside
+  for (var i = 0; i < 4; i++) {
+    var hy = cupY + 60 - i * 40 - (u * 30) % 40;
+    s += line(cupX - 40, hy, cupX + 40, hy, CORAL, 4, 0.4);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND */
+function scene4(u) {
+  var s = '';
+  var pulseScale = 1.0 + Math.sin(u * Math.PI * 6) * 0.03 * smooth(u);
+  s += '<g ' + camera(pulseScale, 0, 0) + '>';
+  
+  var cupX = CX, cupY = CY + 80;
+  // Signal blue glowing fill + thick mug outline
+  s += cupShape(cupX, cupY, 160, 200, 12, BLUE, 1);
+  s += rrect(cupX, cupY, 130, 160, 20, BLUE, 0.25);
+
+  // Weight / tactile radiating lines
+  var radAlpha = smooth(ramp(u, 0.1, 0.5));
+  for (var i = 1; i <= 4; i++) {
+    var r = 100 + i * 45;
+    s += ring(cupX, cupY, r, BLUE, 3, radAlpha * (1 - i * 0.2));
+  }
+
+  // brain / neural nodes flickering inside
+  for (var j = 0; j < 6; j++) {
+    var nx = cupX + (rnd(j) - 0.5) * 100;
+    var ny = cupY - 60 + rnd(j + 5) * 120;
+    s += dot(nx, ny, 10, WHITE, 0.9);
+    if (j > 0) {
+      s += line(nx, ny, cupX + (rnd(j-1) - 0.5) * 100, cupY - 60 + rnd(j+4) * 120, WHITE, 3, 0.5);
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE */
+function scene5(u) {
+  var s = '';
+  var dropY = lerp(-300, CY - 100, easeOut(clamp(u * 2, 0, 1)));
+  var impact = pulse(u, 0.5, 0.15) * 20;
+
+  s += '<g ' + camera(1.0, 0, impact) + '>';
+  
+  var cupX = CX, cupY = CY + 60;
+  s += cupShape(cupX, cupY, 150, 180, 10, WHITE, 0.9);
+
+  // Price tag dropping and colliding with coral red accent
+  s += '<g transform="translate(' + (CX - 220) + ' ' + dropY + ')">';
+  s += rrect(0, 0, 180, 90, 20, CORAL, 0.95);
+  s += dot(-60, 0, 12, WHITE, 1); // tag hole
+  // currency symbol abstract bars
+  s += line(-20, -25, -20, 25, WHITE, 8);
+  s += line(20, -25, 20, 25, WHITE, 8);
+  s += line(-35, -5, 35, -5, WHITE, 6);
+  s += line(-35, 10, 35, 10, WHITE, 6);
+  s += '</g>';
+
+  // impact shockwave rings
+  if (u > 0.5) {
+    var sw = (u - 0.5) * 2;
+    s += ring(CX - 220, CY - 100, sw * 250, CORAL, 6, 1 - sw);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  var zoom = lerp(1.1, 1.0, smooth(u));
+  s += '<g ' + camera(zoom, 0, 0);
+
+  // Background grid locking in
+  for (var i = 0; i < 6; i++) {
+    s += line(0, TOP + i * 300, W, TOP + i * 300, BLUE, 2, 0.15);
+    s += line(180 + i * 144, TOP, 180 + i * 144, BOT, BLUE, 2, 0.15);
+  }
+
+  var figX = CX - 180, figY = 1100;
+  s += stickFigure(figX, figY, WHITE, 0.9);
+
+  var cupX = figX + 70, cupY = figY - 40;
+  s += cupShape(cupX, cupY, 130, 160, 10, BLUE, 1);
+
+  // Transparent brain grid inside the cup
+  var gridProg = smooth(clamp(u / 0.6, 0, 1));
+  s += rrect(cupX, cupY, 100, 120, 15, BLUE, 0.3 * gridProg);
+  s += pathTag("M " + (cupX - 40) + " " + (cupY - 40) + " L " + (cupX + 40) + " " + (cupY - 40) +
+               " M " + (cupX - 40) + " " + cupY + " L " + (cupX + 40) + " " + cupY +
+               " M " + (cupX - 40) + " " + (cupY + 40) + " L " + (cupX + 40) + " " + (cupY + 40), WHITE, 4, gridProg);
+
+  // final completion ring/seal
+  if (u > 0.7) {
+    var rProg = (u - 0.7) * 3.3;
+    s += ring(cupX, cupY, 80 + rProg * 60, BLUE, 5, clamp(1 - rProg, 0, 1));
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  var stage = document.getElementById("stage");
+  if (stage) {
+    stage.innerHTML = SCENES[idx](u);
+  }
+}
+
+window.__seek = function (s) {
+  render(s);
+};
+
+function boot() {
+  render(0);
+  window.__ready = true;
+}
+
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else {
+  boot();
+}
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Movie Posters Look So Similar</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> predictive system mechanism
+var AMBER = "#F2A93B";              // warm amber  -> YOU / scroll intent
+var CORAL = "#FF5B5B";              // coral red   -> naive artistic assumption
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function person(x, y, col, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += dot(x, y - 50, 16, col);                      // head
+  g += line(x, y - 34, x, y + 20, col, 8);           // spine
+  g += line(x - 22, y - 10, x + 22, y - 10, col, 7); // shoulders
+  g += line(x, y + 20, x - 16, y + 66, col, 7);      // legs
+  g += line(x, y + 20, x + 16, y + 66, col, 7);
+  g += '</g>';
+  return g;
+}
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU scrolls vertically past glowing rectangle outlines on phone interface */
+function scene1(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Large phone frame persistent hero element
+  s += rrectStroke(CX, (TOP + BOT) / 2, 720, 1560, 48, WHITE, 8, 0.9);
+  s += rrect(CX, TOP + 50, 220, 16, 8, WHITE, 0.4); // speaker notch
+
+  var scrollY = u * 950;
+  for (var i = 0; i < 8; i++) {
+    var pY = TOP + 180 + i * 380 - scrollY;
+    while (pY < TOP + 120) pY += 8 * 380;
+    while (pY > BOT - 200) pY -= 8 * 380;
+    
+    var fade = 1 - Math.abs(pY - CY) / 800;
+    fade = clamp(fade, 0.15, 0.95);
+
+    s += rrectStroke(CX, pY, 560, 320, 24, WHITE, 6, fade);
+    s += rrect(CX - 160, pY - 80, 200, 24, 12, WHITE, fade * 0.5);
+    s += rrect(CX - 190, pY - 20, 340, 14, 7, DIM, fade * 0.4);
+    // poster inner graphics
+    if (i % 2 === 0) {
+      s += ring(CX + 140, pY, 50, AMBER, 4, fade * 0.7);
+    } else {
+      s += pathTag("M " + (CX + 90) + " " + (pY + 50) + " L " + (CX + 140) + " " + (pY - 40) + " L " + (CX + 190) + " " + (pY + 50), BLUE, 4, fade * 0.7);
+    }
+  }
+
+  // stick-figure YOU scrolling on the right
+  var thumbY = CY + Math.sin(u * Math.PI * 6) * 40;
+  var press = (Math.sin(u * Math.PI * 6) > 0) ? 12 : 0;
+  s += person(820, CY, AMBER, 1);
+  s += line(820, CY - 10, 820 - 45 - press, CY - 30, AMBER, 8); // arm + thumb interacting
+  s += ring(820 - 55, CY - 30, 22, AMBER, 4, 0.7 + 0.3 * Math.sin(u * 20));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO - Two distinct posters appear (amber sunset vs blue glowing silhouette) */
+function scene2(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Phone frame expands / persists from Scene 1
+  s += rrectStroke(CX, (TOP + BOT) / 2, 840, 1600, 48, WHITE, 8, 0.9);
+
+  var expand = smooth(ramp(u, 0.0, 0.25));
+  var w1 = lerp(320, 360, expand);
+  var h1 = lerp(1200, 1320, expand);
+  
+  // Left poster: Amber sunset, back-turned hero
+  var lx = CX - 220, ly = (TOP + BOT) / 2;
+  s += rrect(lx, ly, w1, h1, 24, "#111", 1);
+  s += rrectStroke(lx, ly, w1, h1, 24, AMBER, 6, 0.85);
+  s += dot(lx, ly - 200, 90, AMBER, 0.4); // sunset sun
+  s += line(lx - w1/2 + 20, ly + h1/2 - 20, lx + w1/2 - 20, ly + h1/2 - 20, AMBER, 4, 0.6);
+  s += person(lx, ly + 220, WHITE, 0.95); // hero back turned
+
+  // Right poster: Blue glowing silhouette
+  var rx = CX + 220, ry = (TOP + BOT) / 2;
+  s += rrect(rx, ry, w1, h1, 24, "#111", 1);
+  s += rrectStroke(rx, ry, w1, h1, 24, BLUE, 6, 0.85);
+  s += ring(rx, ry - 180, 120, BLUE, 6, 0.6);
+  s += person(rx, ry + 200, BLUE, 0.95);
+  s += line(rx - 80, ry - 400, rx + 80, ry - 400, BLUE, 6, 0.7);
+
+  // Tap indicator on left poster
+  if (u > 0.3 && u < 0.7) {
+    var tp = (u - 0.3) / 0.4;
+    s += ring(lx, ly, 100 * tp, AMBER, 6, 1 - tp);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH - Artist sketches wildly winding shapes inside coral red frame */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Frame morphs from poster into artist's canvas frame
+  var frameW = lerp(760, 880, smooth(u));
+  var frameH = lerp(1500, 1400, smooth(u));
+  s += rrectStroke(CX, (TOP + BOT) / 2 + 40, frameW, frameH, 32, CORAL, 8, 0.9);
+
+  // Stick figure artist at bottom
+  s += person(220, 1520, WHITE, 1);
+  s += line(220, 1490, 340, 1380 + Math.sin(u * 25) * 20, WHITE, 7); // sketching arm
+
+  // Wildly winding artist shapes inside frame
+  var collapse = smooth(ramp(u, 0.65, 0.95));
+  var pathMorph = lerp(0, 1, collapse);
+
+  var d1 = "M 320 400 Q 540 200 760 500 T 400 900 T 680 1200";
+  var d2 = "M 320 500 L 540 500 L 540 1100 L 320 1100 Z"; // conventional straight box collapse
+  
+  s += pathTag(d1, CORAL, 10, 1 - pathMorph);
+  if (collapse > 0.01) {
+    s += rrectStroke(CX, (TOP + BOT) / 2 + 40, 640, 1100, 20, CORAL, 8, collapse);
+    s += line(CX - 320, CY, CX + 320, CY, CORAL, 4, collapse * 0.7);
+  }
+
+  // Floating creative spark nodes
+  for (var i = 0; i < 5; i++) {
+    var nx = CX + Math.sin(i * 1.5 + u * 5) * 250;
+    var ny = 400 + i * 200 + Math.cos(i + u * 4) * 50;
+    s += dot(nx, ny, 10, CORAL, (1 - collapse) * 0.8);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND - Automated sorting machine stamping signal blue grids & split contrast */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Blueprint / Sorting machine gantry at top
+  s += rrect(CX, TOP + 100, 920, 80, 16, BLUE, 0.3);
+  s += rrectStroke(CX, TOP + 100, 920, 80, 16, BLUE, 4, 0.8);
+  
+  var stampProg = smooth(ramp(u, 0.1, 0.4));
+  var gantryY = lerp(TOP + 140, 960, stampProg);
+  s += line(CX - 360, gantryY, CX + 360, gantryY, BLUE, 12, 0.9);
+  s += dot(CX, gantryY, 24, BLUE, 1);
+
+  // Signal blue grids and split contrast ratios stamping down
+  var reveal = smooth(ramp(u, 0.35, 0.8));
+  if (reveal > 0.01) {
+    s += rrect(CX, 1150, 780, 960, 24, "#0a1128", reveal * 0.9);
+    s += rrectStroke(CX, 1150, 780, 960, 24, BLUE, 8, reveal);
+
+    // Split contrast ratio lines
+    s += line(CX - 390, 750, CX + 390, 750, BLUE, 6, reveal);
+    s += line(CX, 750, CX, 1630, BLUE, 6, reveal);
+
+    // Focal point crosshairs
+    s += ring(CX - 190, 1150, 70, WHITE, 4, reveal * 0.8);
+    s += ring(CX + 190, 1150, 70, WHITE, 4, reveal * 0.8);
+    s += dot(CX - 190, 1150, 12, BLUE, reveal);
+    s += dot(CX + 190, 1150, 12, BLUE, reveal);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE - Unique sketches hit coral wall and shatter into uniform conveyor blocks */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Coral wall on the right
+  var wallX = 840;
+  s += rrect(wallX, (TOP + BOT) / 2, 80, BOT - TOP, 20, CORAL, 0.85);
+
+  // Conveyor belt moving left to right
+  s += line(120, 1400, 960, 1400, WHITE, 8, 0.8);
+  for (var c = 0; c < 10; c++) {
+    var cxpos = (120 + (c * 90 - u * 400) % 840);
+    if (cxpos < 120) cxpos += 840;
+    s += line(cxpos, 1380, cxpos, 1420, DIM, 4, 0.6);
+  }
+
+  // Unique organic shapes sliding in and shattering against the wall
+  var nItems = 5;
+  for (var i = 0; i < nItems; i++) {
+    var itemProgress = (u * 1.5 + i * 0.22) % 1.2;
+    var ix = lerp(180, wallX - 50, itemProgress / 1.0);
+    var iy = 1200;
+
+    if (itemProgress < 0.8) {
+      // Unique organic shape before wall
+      s += pathTag("M " + (ix - 50) + " " + (iy - 60) + " Q " + ix + " " + (iy - 120) + " " + (ix + 50) + " " + (iy - 60) + " T " + (ix - 30) + " " + (iy + 60) + " Z", CORAL, 6, 0.9);
+      s += dot(ix, iy, 12, WHITE, 0.9);
+    } else {
+      // Shatters into uniform rectangular block
+      var shatter = (itemProgress - 0.8) / 0.4;
+      s += rrect(wallX - 140 - i * 90, iy, 80, 120, 12, BLUE, 0.95);
+      s += dot(wallX - 30 + shatter * 80, iy + (i % 2 === 0 ? 50 : -50), 10, CORAL, 1 - shatter); // debris
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE - Streaming grid viewed by YOU where all posters merge into 3 identical shapes */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Smartphone streaming grid layout
+  s += rrectStroke(CX, (TOP + BOT) / 2, 880, 1640, 48, WHITE, 8, 0.9);
+
+  var gridReveal = smooth(ramp(u, 0.1, 0.5));
+  
+  // 3 distinct uniform shape types repeated across the grid
+  for (var r = 0; r < 3; r++) {
+    for (var c = 0; c < 3; c++) {
+      var gx = CX - 260 + c * 260;
+      var gy = 450 + r * 420;
+
+      s += rrect(gx, gy, 220, 360, 16, "#161c2d", gridReveal * 0.9);
+      
+      // All posters merge into exact same 3 proven template shapes (Circle, Split bar, Diagonal hero)
+      if (r === 0) {
+        s += ring(gx, gy - 40, 50, BLUE, 6, gridReveal);
+        s += rrect(gx, gy + 100, 140, 16, 8, WHITE, gridReveal * 0.8);
+      } else if (r === 1) {
+        s += line(gx - 70, gy - 100, gx + 70, gy - 100, AMBER, 8, gridReveal);
+        s += rrect(gx, gy + 40, 160, 20, 8, WHITE, gridReveal * 0.8);
+        s += rrect(gx, gy + 90, 100, 14, 6, DIM, gridReveal * 0.8);
+      } else {
+        s += pathTag("M " + (gx - 50) + " " + (gy - 20) + " L " + gx + " " + (gy - 100) + " L " + (gx + 50) + " " + (gy - 20), CORAL, 6, gridReveal);
+        s += rrect(gx, gy + 80, 150, 16, 8, WHITE, gridReveal * 0.8);
+      }
+    }
+  }
+
+  // Stick-figure YOU blinking / watching at the bottom
+  var blink = (Math.sin(u * Math.PI * 8) > 0) ? 1 : 0.3;
+  s += person(CX, 1720, AMBER, 1);
+  s += dot(CX - 6, 1668, 4, WHITE, blink); // blinking white eyes
+  s += dot(CX + 6, 1668, 4, WHITE, blink);
+
+  // Signal blue scanning overlay grid pulses
+  var scanPulse = Math.sin(u * Math.PI * 4) * 0.2 + 0.3;
+  s += rrectStroke(CX, (TOP + BOT) / 2, 920, 1680, 52, BLUE, 4, scanPulse);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
