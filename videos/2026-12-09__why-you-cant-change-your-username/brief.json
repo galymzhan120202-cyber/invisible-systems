@@ -1,0 +1,15 @@
+{
+  "id": "why-you-cant-change-your-username",
+  "slug": "2026-12-09__why-you-cant-change-your-username",
+  "title_working": "Why You Can't Change Your Username",
+  "system": "unique identifier management and database constraints",
+  "cluster": "platforms-and-algorithms",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "failed",
+  "created_at": "2026-12-09T20:36:17+00:00",
+  "produced_at": "2026-12-09T20:38:21+00:00",
+  "verify": "FAIL",
+  "takeaway": "Your username isn't a display name; it is a primary key that every other database record uses to find you.",
+  "animation_source": "llm"
+}

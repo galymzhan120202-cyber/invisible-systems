@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why You Can't Change Your Username</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> database structure
+var AMBER = "#F2A93B";              // warm amber  -> user desire
+var CORAL = "#FF5B5B";              // coral red   -> naive model / error
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Hero stick-figure with persistent transformable badge / handle */
+function stickFigure(x, y, col, badgeMode, badgeScale, op) {
+  op = (op == null ? 1 : op);
+  badgeScale = (badgeScale == null ? 1 : badgeScale);
+  var g = '<g opacity="' + op + '">';
+  // head
+  g += dot(x, y - 100, 26, col, 1);
+  // body
+  g += line(x, y - 74, x, y + 20, col, 9);
+  // arms
+  g += line(x - 45, y - 30, x + 45, y - 30, col, 9);
+  // legs
+  g += line(x, y + 20, x - 35, y + 110, col, 9);
+  g += line(x, y + 20, x + 35, y + 110, col, 9);
+
+  // Persistent Hero Element: Name tag / Primary Key Node / Anchor Badge
+  if (badgeMode === 'tag') {
+    // Scene 1: holding / looking at name tag
+    var tx = x + 70, ty = y - 30;
+    g += '<g transform="translate(' + tx + ' ' + ty + ') scale(' + badgeScale + ')">';
+    g += rrect(0, 0, 160, 70, 16, AMBER, 0.95);
+    g += rrectStroke(0, 0, 160, 70, 16, WHITE, 4, 1);
+    g += line(-40, 0, 40, 0, WHITE, 6);
+    g += '</g>';
+    g += line(x + 45, y - 30, tx - 80, ty, AMBER, 6);
+  } else if (badgeMode === 'node') {
+    // Scene 4/5/6: Primary Key Node / Anchor Badge on chest
+    var bx = x, by = y - 25;
+    g += '<g transform="translate(' + bx + ' ' + by + ') scale(' + badgeScale + ')">';
+    g += rrect(0, 0, 90, 90, 20, BLUE, 0.95);
+    g += rrectStroke(0, 0, 90, 90, 20, WHITE, 5, 1);
+    g += '<circle cx="0" cy="0" r="16" fill="white"/>';
+    g += '</g>';
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var shake = Math.sin(u * 50) * 8 * pulse(u, 0.65, 0.15);
+  s += '<g ' + camera(1.0, shake, 0) + '>';
+
+  // Background grid structure
+  for (var i = 0; i < 8; i++) {
+    s += line(140, TOP + i * 220, 940, TOP + i * 220, DIM, 2, 0.12);
+  }
+
+  // Large input box
+  var boxY = 860, boxW = 820, boxH = 140;
+  var flash = ramp(u, 0.58, 0.68) * (1 - ramp(u, 0.75, 0.95));
+  var boxCol = flash > 0.01 ? CORAL : WHITE;
+  var boxFill = flash > 0.01 ? '#3a1010' : '#111111';
+
+  s += rrect(CX, boxY, boxW, boxH, 28, boxFill, 1);
+  s += rrectStroke(CX, boxY, boxW, boxH, 28, boxCol, flash > 0.01 ? 10 : 6, 1);
+
+  // Error ripple flash
+  if (flash > 0.02) {
+    s += ring(CX, boxY, 200 + flash * 250, CORAL, 6, (1 - flash) * 0.8);
+  }
+
+  // Typing handle characters inside box (abstract lines representing text)
+  var typeProg = smooth(ramp(u, 0.1, 0.45));
+  var barW = typeProg * 480;
+  s += rrect(CX - 220 + barW / 2, boxY, barW, 44, 10, AMBER, 0.9);
+  // blinking cursor
+  if (u < 0.58 && Math.floor(u * 8) % 2 === 0) {
+    s += line(CX - 220 + barW + 15, boxY - 35, CX - 220 + barW + 15, boxY + 35, AMBER, 6);
+  }
+
+  // Error X mark when blocked
+  if (flash > 0.1) {
+    s += line(CX + 320, boxY - 30, CX + 380, boxY + 30, CORAL, 10, flash);
+    s += line(CX + 380, boxY - 30, CX + 320, boxY + 30, CORAL, 10, flash);
+  }
+
+  // Hero stick-figure typing / pointing
+  var figY = 1350;
+  s += stickFigure(CX - 150, figY, WHITE, 'tag', 1, 1);
+
+  // Decorative UI label rails top & bottom
+  s += rrect(CX, 300, 700, 50, 12, BLUE, 0.25);
+  s += rrect(CX, 1680, 500, 40, 10, DIM, 0.2);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  var panX = lerp(0, -350, smooth(u));
+  s += '<g ' + camera(1.0, panX, 0.0) + '>';
+
+  // Floating list of username strings moving smoothly right
+  for (var i = 0; i < 9; i++) {
+    var itemY = 400 + i * 140;
+    var isTarget = (i === 4);
+    var col = isTarget ? AMBER : WHITE;
+    var w = 450 + (i * 37) % 250;
+    
+    s += rrect(CX + 200 + (i % 2) * 100, itemY, w, 80, 20, isTarget ? '#2a2010' : '#111111', 0.9);
+    s += rrectStroke(CX + 200 + (i % 2) * 100, itemY, w, 80, 20, col, isTarget ? 6 : 3, isTarget ? 1 : 0.4);
+    
+    // text bars inside list items
+    s += rrect(CX + 150 + (i % 2) * 100, itemY, w - 140, 22, 8, col, isTarget ? 0.9 : 0.4);
+  }
+
+  // Stick-figure pointing happily at the list
+  var figX = 250, figY = 1100;
+  s += stickFigure(figX, figY, WHITE, 'tag', 1, 1);
+  // pointing arm extended
+  s += line(figX + 45, figY - 30, figX + 180, figY - 60, AMBER, 10);
+  s += dot(figX + 180, figY - 60, 14, AMBER, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  var zoom = lerp(1.0, 2.6, smooth(u));
+  var ty = lerp(0, 550, smooth(u));
+  s += '<g ' + camera(zoom, 0, ty) + '>';
+
+  // Center target text box morphing into web root
+  var cx = CX, cy = 960;
+  s += rrect(cx, cy, 500, 120, 26, '#2a2010', 0.95);
+  s += rrectStroke(cx, cy, 500, 120, 26, AMBER, 6, 1);
+  s += rrect(cx, cy, 320, 30, 8, AMBER, 0.9);
+
+  // Hundreds of hidden threads bursting out in coral red
+  var nThreads = 32;
+  var burst = smooth(ramp(u, 0.3, 0.9));
+  for (var i = 0; i < nThreads; i++) {
+    var angle = (i / nThreads) * Math.PI * 2;
+    var dist = lerp(80, 750, burst * (0.5 + 0.5 * rnd(i)));
+    var ex = cx + Math.cos(angle) * dist;
+    var ey = cy + Math.sin(angle) * dist;
+    
+    s += line(cx, cy, ex, ey, CORAL, lerp(2, 6, rnd(i)), 0.75 * burst);
+    s += dot(ex, ey, lerp(6, 14, rnd(i + 5)), CORAL, burst);
+  }
+
+  // Plunging camera effect rings
+  if (u > 0.4) {
+    var rProg = (u - 0.4) * 2;
+    s += ring(cx, cy, rProg * 500, CORAL, 4, clamp(1 - rProg, 0, 1));
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Reorganizing into a clean, glowing signal blue database matrix
+  var form = smooth(ramp(u, 0.1, 0.6));
+  var cols = 5, rows = 5;
+  var spacingX = 180, spacingY = 180;
+  var startX = CX - ((cols - 1) * spacingX) / 2;
+  var startY = CY - ((rows - 1) * spacingY) / 2;
+
+  // Draw matrix grid lines
+  for (var r = 0; r < rows; r++) {
+    for (var c = 0; c < cols; c++) {
+      var targetX = startX + c * spacingX;
+      var targetY = startY + r * spacingY;
+      
+      // chaos to grid interpolation
+      var chaosX = targetX + (rnd(r * 7 + c) - 0.5) * 800 * (1 - form);
+      var chaosY = targetY + (rnd(r + c * 13) - 0.5) * 800 * (1 - form);
+
+      var px = lerp(chaosX, targetX, form);
+      var py = lerp(chaosY, targetY, form);
+
+      // connections to neighbors
+      if (c < cols - 1) {
+        var nextX = lerp(startX + (c+1)*spacingX + (rnd(r*7+c+1)-0.5)*800*(1-form), startX + (c+1)*spacingX, form);
+        var nextY = lerp(startY + r*spacingY + (rnd(r+(c+1)*13)-0.5)*800*(1-form), startY + r*spacingY, form);
+        s += line(px, py, nextX, nextY, BLUE, 3, 0.4 * form);
+      }
+      if (r < rows - 1) {
+        var downX = lerp(startX + c*spacingX + (rnd((r+1)*7+c)-0.5)*800*(1-form), startX + c*spacingX, form);
+        var downY = lerp(startY + (r+1)*spacingY + (rnd((r+1)+c*13)-0.5)*800*(1-form), startY + (r+1)*spacingY, form);
+        s += line(px, py, downX, downY, BLUE, 3, 0.4 * form);
+      }
+
+      var isCenter = (c === 2 && r === 2);
+      var nodeCol = isCenter ? BLUE : WHITE;
+      var nodeSize = isCenter ? 32 : 16;
+      
+      if (isCenter) {
+        // Central primary key node glowing
+        s += ring(px, py, 45 + Math.sin(u * 20) * 8, BLUE, 4, 0.8 * form);
+        s += rrect(px, py, 110, 60, 14, '#102040', form);
+        s += rrectStroke(px, py, 110, 60, 14, BLUE, 4, form);
+      } else {
+        s += dot(px, py, nodeSize * form, nodeCol, 0.9 * form);
+      }
+    }
+  }
+
+  // Stick figure beside matrix admiring the permanent address structure
+  s += stickFigure(180, 1450, WHITE, 'node', form, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  var zoomOut = lerp(1.0, 0.85, smooth(u));
+  s += '<g ' + camera(zoomOut, 0, 0) + '>';
+
+  var pull = smooth(ramp(u, 0.15, 0.5));
+  var cx = CX, cy = CY - pull * 180;
+
+  // Central primary key node being pulled away
+  s += rrect(cx, cy, 130, 70, 16, BLUE, 1);
+  s += rrectStroke(cx, cy, 130, 70, 16, WHITE, 5, 1);
+
+  // Shattering connecting lines in coral red
+  var nLines = 16;
+  for (var i = 0; i < nLines; i++) {
+    var angle = (i / nLines) * Math.PI * 2 + 0.2;
+    var len = lerp(200, 700, pull);
+    var ex = cx + Math.cos(angle) * len;
+    var ey = cy + Math.sin(angle) * len;
+
+    // breaking fragments flying off
+    var fragOffset = pull > 0.4 ? (u - 0.4) * 400 * (1 + rnd(i)) : 0;
+    var fx = ex + Math.cos(angle) * fragOffset;
+    var fy = ey + Math.sin(angle) * fragOffset;
+
+    s += line(cx, cy, fx, fy, CORAL, 6, pull > 0.3 ? 0.8 : 0.4);
+    if (pull > 0.4) {
+      s += dot(fx, fy, 10, CORAL, clamp(1 - (u - 0.4) * 2, 0, 1));
+    }
+  }
+
+  // Warning pulse backdrop
+  if (pull > 0.2) {
+    s += ring(cx, cy, 350 + pull * 150, CORAL, 6, (1 - pull) * 0.6);
+  }
+
+  // Stick-figure reacting in shock below
+  s += stickFigure(CX, 1500, WHITE, 'node', 1, 1);
+  // arms thrown up in alarm
+  s += line(CX - 45, 1470, CX - 90, 1400, CORAL, 8);
+  s += line(CX + 45, 1470, CX + 90, 1400, CORAL, 8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  var settle = smooth(ramp(u, 0.0, 0.5));
+  var zoom = lerp(0.85, 1.0, settle);
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+
+  // Background database anchor matrix steady & glowing blue
+  for (var i = 0; i < 5; i++) {
+    for (var j = 0; j < 5; j++) {
+      var nx = 240 + i * 150;
+      var ny = 300 + j * 180;
+      s += dot(nx, ny, 10, BLUE, 0.4);
+      if (i < 4) s += line(nx, ny, nx + 150, ny, BLUE, 2, 0.25);
+      if (j < 4) s += line(nx, ny, nx, ny + 180, BLUE, 2, 0.25);
+    }
+  }
+
+  // Central steady typing box glowing stable blue
+  var boxY = 860, boxW = 820, boxH = 140;
+  s += rrect(CX, boxY, boxW, boxH, 28, '#102040', 1);
+  s += rrectStroke(CX, boxY, boxW, boxH, 28, BLUE, 6, 1);
+
+  // Permanent blue anchor badge attached to stick-figure chest
+  var figX = CX, figY = 1350;
+  s += stickFigure(figX, figY, WHITE, 'node', 1, 1);
+
+  // Glowing anchor node beam upward into database
+  s += line(figX, figY - 60, figX, boxY + 70, BLUE, 6, 0.8);
+  s += ring(figX, boxY + 70, 18, BLUE, 4, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
