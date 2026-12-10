@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Your Phone Groups Your Apps</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> algorithm / cluster
+var AMBER = "#F2A93B";              // warm amber -> user intention / tap targets
+var CORAL = "#FF5B5B";              // coral red -> manual folders / naive model
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* Hero element: Glowing white stick-figure thumb/finger + stickman torso */
+function heroFigure(x, y, angle, sw, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // Head & body
+  g += dot(x - 30, y - 110, 22, WHITE);
+  g += line(x - 30, y - 88, x - 30, y - 20, WHITE, sw);
+  // arms
+  g += line(x - 30, y - 70, x + 20, y - 40, WHITE, sw);
+  // pointing thumb/finger
+  g += line(x + 20, y - 40, x + 70, y - 80, AMBER, sw + 2);
+  g += ring(x + 70, y - 80, 16, AMBER, 4, 0.9);
+  // legs
+  g += line(x - 30, y - 20, x - 60, y + 40, WHITE, sw);
+  g += line(x - 30, y - 20, x, y + 40, WHITE, sw);
+  g += '</g>';
+  return g;
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED — giant grid of random app squares, swiping */
+function scene1(u) {
+  var s = '';
+  var panX = Math.sin(u * Math.PI * 3) * 60;
+  s += '<g ' + camera(1.0, panX, 0) + '>';
+
+  // Grid of app icons
+  var cols = 5, rows = 7;
+  var startX = 180, startY = 320;
+  var stepX = 180, stepY = 220;
+
+  for (var r = 0; r < rows; r++) {
+    for (var c = 0; c < cols; c++) {
+      var ax = startX + c * stepX;
+      var ay = startY + r * stepY;
+      var isTarget = (c === 2 && r === 3);
+      var col = isTarget ? AMBER : WHITE;
+      var sz = isTarget ? 110 : 96;
+      var op = isTarget ? 0.95 : 0.35;
+      s += rrect(ax, ay, sz, sz, 24, col, op);
+      // inner glyph
+      if (isTarget) {
+        s += ring(ax, ay, 24, WHITE, 6, 0.8);
+      } else {
+        s += dot(ax, ay, 12, DIM, 0.6);
+      }
+    }
+  }
+
+  // Swiping motion trail
+  var swipeX = CX + Math.sin(u * Math.PI * 6) * 200;
+  var swipeY = 900 + Math.cos(u * Math.PI * 4) * 80;
+  s += pathTag("M " + (swipeX - 120) + " " + (swipeY + 40) + " Q " + swipeX + " " + (swipeY - 60) + " " + (swipeX + 140) + " " + (swipeY + 20), AMBER, 6, 0.7);
+
+  // Hero figure swiping
+  s += heroFigure(CX - 120, 1300, 0, 10, 1);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO — diving into coral-red folder box */
+function scene2(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.6, smooth(u * 0.4));
+  s += '<g ' + camera(zoom, 0, 100 * smooth(u * 0.4)) + '>';
+
+  // Big coral red folder box
+  var boxW = 800, boxH = 1100;
+  var boxX = CX, boxY = CY + 40;
+  s += rrect(boxX, boxY, boxW, boxH, 48, CORAL, 0.22);
+  s += rrectStroke(boxX, boxY, boxW, boxH, 48, CORAL, 8, 0.85);
+
+  // Folder tab
+  s += '<rect x="' + (boxX - 380) + '" y="' + (boxY - boxH/2 - 50) + '" width="260" height="50" rx="16" fill="' + CORAL + '" opacity="0.85"/>';
+
+  // Scattered confusing mini icons inside
+  var scatterCount = 14;
+  for (var i = 0; i < scatterCount; i++) {
+    var px = boxX - 300 + rnd(i) * 600;
+    var py = boxY - 450 + rnd(i + 15) * 900;
+    var sz = 64 + rnd(i + 30) * 30;
+    s += rrect(px, py, sz, sz, 16, WHITE, 0.4 + rnd(i)*0.3);
+    // chaotic connecting lines
+    if (i > 0) {
+      var prevX = boxX - 300 + rnd(i-1) * 600;
+      var prevY = boxY - 450 + rnd(i + 14) * 900;
+      s += line(px, py, prevX, prevY, CORAL, 3, 0.4);
+    }
+  }
+
+  // Hero figure scratching head inside folder
+  var figureX = CX - 150, figureY = 1400;
+  s += heroFigure(figureX, figureY, 0, 10, 1);
+  // scratching arm motion
+  s += line(figureX - 10, figureY - 110, figureX + 30, figureY - 130, AMBER, 8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH — mind map of human sorting */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.1, 0, 0) + '>';
+
+  // Floating mind map nodes & human silhouettes sorting
+  var nodes = [
+    {x: CX, y: 350, r: 80, col: CORAL},
+    {x: CX - 280, y: 650, r: 60, col: WHITE},
+    {x: CX + 280, y: 650, r: 60, col: WHITE},
+    {x: CX - 160, y: 1000, r: 70, col: AMBER},
+    {x: CX + 160, y: 1000, r: 70, col: WHITE},
+  ];
+
+  // Draw web connecting mind map
+  for (var i = 0; i < nodes.length; i++) {
+    for (var j = i + 1; j < nodes.length; j++) {
+      s += line(nodes[i].x, nodes[i].y, nodes[j].x, nodes[j].y, CORAL, 4, 0.6);
+    }
+  }
+
+  for (var k = 0; k < nodes.length; k++) {
+    var n = nodes[k];
+    s += rrect(n.x, n.y, n.r * 1.6, n.r * 1.6, 24, n.col, 0.85);
+    s += ring(n.x, n.y, n.r + 10, CORAL, 3, 0.5 + 0.5 * Math.sin(u * Math.PI * 4 + k));
+  }
+
+  // Magnifying glass scanning
+  var glassX = CX + Math.sin(u * Math.PI * 3) * 150;
+  var glassY = 700 + Math.cos(u * Math.PI * 2) * 100;
+  s += ring(glassX, glassY, 110, AMBER, 8, 0.9);
+  s += line(glassX + 70, glassY + 70, glassX + 160, glassY + 160, AMBER, 10);
+
+  // Hero pointing up at mind map
+  s += heroFigure(CX - 220, 1550, 0, 10, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND — lines snap into signal blue gravitational wells */
+function scene4(u) {
+  var s = '';
+  var zoom = lerp(1.1, 1.0, smooth(u));
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+
+  // Gravitational wells (signal blue)
+  var wells = [
+    {x: CX - 260, y: 550, r: 180},
+    {x: CX + 260, y: 550, r: 180},
+    {x: CX, y: 1100, r: 240}
+  ];
+
+  var morphT = smooth(ramp(u, 0.1, 0.8));
+
+  for (var i = 0; i < wells.length; i++) {
+    var w = wells[i];
+    // Pulsing gravitational rings
+    s += ring(w.x, w.y, w.r * (0.6 + 0.4 * morphT), BLUE, 6, 0.5 + 0.3 * Math.sin(u * Math.PI * 5 + i));
+    s += ring(w.x, w.y, w.r * 0.3, BLUE, 4, 0.8);
+
+    // App squares being pulled into wells
+    for (var j = 0; j < 5; j++) {
+      var angle = (j / 5) * Math.PI * 2 + u * Math.PI * 2;
+      var dist = lerp(w.r * 1.5, w.r * 0.4, morphT);
+      var px = w.x + Math.cos(angle) * dist;
+      var py = w.y + Math.sin(angle) * dist;
+      s += rrect(px, py, 50, 50, 12, WHITE, 0.85);
+      s += line(px, py, w.x, w.y, BLUE, 3, 0.4);
+    }
+  }
+
+  // Connecting webs between wells
+  s += pathTag("M " + wells[0].x + " " + wells[0].y + " Q " + CX + " " + 800 + " " + wells[2].x + " " + wells[2].y, BLUE, 5, 0.8);
+  s += pathTag("M " + wells[1].x + " " + wells[1].y + " Q " + CX + " " + 800 + " " + wells[2].x + " " + wells[2].y, BLUE, 5, 0.8);
+
+  // Hero watching algorithm cluster
+  s += heroFigure(CX - 150, 1600, 0, 10, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE — transit corridor forward along tapping paths */
+function scene5(u) {
+  var s = '';
+  // Camera tracks forward into corridor
+  var scale = lerp(1.0, 1.8, smooth(u));
+  var ty = lerp(0, 400, smooth(u));
+  s += '<g ' + camera(scale, 0, ty) + '>';
+
+  // Perspective transit corridor formed by blue beams
+  var corridorLines = 8;
+  for (var i = 0; i < corridorLines; i++) {
+    var spread = lerp(100, 800, (i / corridorLines + u * 0.5) % 1);
+    var depthY = lerp(1600, 200, (i / corridorLines + u * 0.5) % 1);
+    s += rrectStroke(CX, depthY, spread, 140, 32, BLUE, 4, 0.7);
+  }
+
+  // Unchosen options fading out (stack-collapse)
+  for (var k = 0; k < 6; k++) {
+    var fx = CX + (k - 2.5) * 180;
+    var fy = 900 + Math.sin(k + u * 10) * 100;
+    var op = clamp(1.0 - u * 1.5, 0.1, 0.9);
+    s += rrect(fx, fy, 80, 80, 20, CORAL, op);
+  }
+
+  // Hero travelling down glowing corridor
+  s += heroFigure(CX, 1450, 0, 10, 1);
+  // Forward guiding beam from thumb
+  s += pathTag("M " + CX + " 1370 L " + CX + " 400", AMBER, 8, 0.9);
+  s += ring(CX, 400, 40 + Math.sin(u * 20) * 15, AMBER, 5, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE — pristine grid with amber pulse */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Pristine final app grid arranged into smart folders
+  var cols = 3, rows = 3;
+  var startX = 300, startY = 450;
+  var stepX = 240, stepY = 360;
+
+  for (var r = 0; r < rows; r++) {
+    for (var c = 0; c < cols; c++) {
+      var gx = startX + c * stepX;
+      var gy = startY + r * stepY;
+
+      // Smart folder background container
+      var isMainFolder = (c === 1 && r === 1);
+      var boxCol = isMainFolder ? AMBER : BLUE;
+      var boxOp = isMainFolder ? 0.35 : 0.2;
+      s += rrect(gx, gy, 200, 280, 48, boxCol, boxOp);
+      s += rrectStroke(gx, gy, 200, 280, 48, boxCol, 4, 0.7);
+
+      // Mini app cluster inside folder
+      for (var m = 0; m < 4; m++) {
+        var mx = gx - 45 + (m % 2) * 90;
+        var my = gy - 60 + Math.floor(m / 2) * 90;
+        s += rrect(mx, my, 70, 70, 18, WHITE, 0.9);
+      }
+    }
+  }
+
+  // Final amber pulse ring around central predicted folder
+  var pulseR = lerp(100, 300, smooth(u));
+  var pulseOp = clamp(1.0 - u, 0, 1);
+  s += ring(CX, CY - 30, pulseR, AMBER, 6, pulseOp);
+
+  // Hero standing calmly, thumb pointing at clean layout
+  s += heroFigure(CX - 120, 1650, 0, 10, 1);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

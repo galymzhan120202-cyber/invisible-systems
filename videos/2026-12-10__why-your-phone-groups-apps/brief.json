@@ -1,0 +1,15 @@
+{
+  "id": "why-your-phone-groups-apps",
+  "slug": "2026-12-10__why-your-phone-groups-apps",
+  "title_working": "Why Your Phone Groups Your Apps",
+  "system": "automatic categorization and predictive organization",
+  "cluster": "platforms-and-algorithms",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-10T22:26:17+00:00",
+  "produced_at": "2026-12-10T22:28:36+00:00",
+  "verify": "PASS",
+  "takeaway": "Your phone groups apps not to help you find them, but to minimize the friction of your next choice based on behavioral probability.",
+  "animation_source": "llm"
+}

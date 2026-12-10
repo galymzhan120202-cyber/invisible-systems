@@ -1,0 +1,15 @@
+{
+  "id": "why-traffic-lights-stay-red-for-so-long",
+  "slug": "2026-12-10__why-traffic-lights-stay-red-for-so-long",
+  "title_working": "Why Traffic Lights Stay Red For So Long",
+  "system": "fixed timing cycles and traffic flow optimization",
+  "cluster": "traffic-and-crowds",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-10T22:24:11+00:00",
+  "produced_at": "2026-12-10T22:26:13+00:00",
+  "verify": "PASS",
+  "takeaway": "Traffic lights coordinate entire corridors rather than single intersections, trading your immediate green light for steady platoon movement.",
+  "animation_source": "llm"
+}

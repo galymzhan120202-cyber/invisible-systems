@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why the End Seat on a Bus is Awkward</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> bus seats / aisle geometry
+var AMBER = "#F2A93B";              // warm amber  -> hero stick figure / personal space
+var CORAL = "#FF5B5B";              // coral red   -> friction / awkward interaction zone
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+/* stick figure with briefcase */
+function commuter(x, y, col, isSeated, hasBriefcase, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  if (isSeated) {
+    // seated stick figure
+    g += dot(x, y - 44, 20, col); // head
+    g += line(x, y - 24, x, y + 26, col, 10); // torso
+    g += line(x, y, x + 30, y + 15, col, 8); // arms
+    g += line(x, y + 26, x + 35, y + 60, col, 8); // legs bent
+    if (hasBriefcase) {
+      g += '<rect x="' + (x + 15) + '" y="' + (y + 25) + '" width="28" height="20" rx="4" fill="' + col + '" opacity="0.9"/>';
+    }
+  } else {
+    // standing stick figure
+    g += dot(x, y - 80, 20, col); // head
+    g += line(x, y - 60, x, y + 20, col, 10); // torso
+    g += line(x, y - 40, x - 26, y - 10, col, 8); // arms
+    g += line(x, y - 40, x + 26, y - 10, col, 8);
+    g += line(x, y + 20, x - 16, y + 120, col, 9); // legs
+    g += line(x, y + 20, x + 16, y + 120, col, 9);
+    if (hasBriefcase) {
+      g += '<rect x="' + (x + 22) + '" y="' + (y - 12) + '" width="32" height="24" rx="5" fill="' + col + '" opacity="0.9"/>';
+    }
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var panX = lerp(-60, 60, smooth(u));
+  s += '<g ' + camera(1.0, panX, 0) + '>';
+  // Bus interior background vertical rails & windows
+  for (var x = 180; x <= 900; x += 180) {
+    s += line(x, TOP + 40, x, BOT - 40, BLUE, 4, 0.25);
+  }
+  // Row of bus seats (blue rectangles)
+  var rowY = 960;
+  s += rrect(340, rowY, 220, 120, 24, BLUE, 0.4); // aisle seat
+  s += rrect(740, rowY, 220, 120, 24, BLUE, 0.6); // window seat
+  s += rrectStroke(340, rowY, 220, 120, 24, WHITE, 3, 0.8);
+  s += rrectStroke(740, rowY, 220, 120, 24, WHITE, 3, 0.8);
+
+  // Stranger already settled in window seat
+  s += commuter(720, rowY - 10, DIM, true, false, 0.9);
+
+  // Hero standing in aisle scanning
+  var scanX = lerp(340, 500, Math.sin(u * Math.PI * 2) * 0.5 + 0.5);
+  s += commuter(scanX, rowY + 150, AMBER, false, true, 1.0);
+
+  // Gaze arc/pointer towards window seat
+  if (u > 0.4) {
+    s += pathTag("M 500 1020 Q 620 900 700 940", AMBER, 4, (u - 0.4) * 1.6);
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Vertical motion speed lines
+  for (var i = 0; i < 10; i++) {
+    var ly = TOP + ((i * 180 + u * 600) % (BOT - TOP));
+    s += line(120, ly, 120, ly + 80, BLUE, 4, 0.3);
+    s += line(960, ly, 960, ly + 80, BLUE, 4, 0.3);
+  }
+  var rowY = 960;
+  s += rrect(340, rowY, 220, 120, 24, BLUE, 0.5);
+  s += rrect(740, rowY, 220, 120, 24, BLUE, 0.7);
+
+  s += commuter(720, rowY - 10, DIM, true, false, 0.9);
+
+  // Hero slides horizontally from aisle into window seat
+  var slideU = smooth(u);
+  var heroX = lerp(340, 780, slideU);
+  var heroY = lerp(rowY + 150, rowY - 10, slideU);
+  var isSeated = slideU > 0.8;
+
+  s += commuter(heroX, heroY, AMBER, isSeated, true, 1.0);
+
+  // Relief sigh ring effect
+  if (u > 0.85) {
+    var r = (u - 0.85) * 200;
+    s += ring(780, rowY - 10, r, AMBER, 3, 1 - (u - 0.85) * 6);
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  var rowY = 960;
+  s += rrect(340, rowY, 220, 120, 24, BLUE, 0.5);
+  s += rrect(740, rowY, 220, 120, 24, BLUE, 0.7);
+
+  s += commuter(720, rowY - 10, DIM, true, false, 0.9);
+  s += commuter(780, rowY - 10, AMBER, true, true, 1.0);
+
+  // Blocking figure in aisle (Coral red) pops in
+  var pop = smooth(ramp(u, 0.1, 0.3));
+  var blockY = lerp(BOT + 200, rowY + 50, pop);
+  s += commuter(380, blockY, CORAL, false, false, 1.0);
+
+  // Warning pulse around blocking figure
+  if (u > 0.3) {
+    var pulseR = 40 + Math.sin(u * 25) * 15;
+    s += ring(380, rowY + 50, pulseR, CORAL, 4, 0.8);
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.4, smooth(u));
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+
+  // Top-down blueprint schematic view of row & bottleneck vector
+  var bx = CX, by = CY;
+  s += rrectStroke(bx - 180, by, 160, 280, 20, BLUE, 6, 0.8); // seat 1
+  s += rrectStroke(bx + 180, by, 160, 280, 20, BLUE, 6, 0.8); // seat 2 (window)
+  s += rrectStroke(bx, by - 600, 120, 1800, 10, WHITE, 3, 0.2); // aisle corridor
+
+  // Bottleneck vector lines (Coral & Amber connecting paths)
+  var dashAnim = u * 80;
+  s += '<line x1="' + (bx + 180) + '" y1="' + by + '" x2="' + (bx - 180) + '" y2="' + (by + 300) + '" stroke="' + CORAL + '" stroke-width="8" stroke-dasharray="20,15" stroke-dashoffset="' + dashAnim + '"/>';
+  s += dot(bx + 180, by, 18, AMBER);
+  s += dot(bx - 180, by + 300, 18, CORAL);
+
+  // Blueprint grid ticks
+  for (var y = by - 700; y <= by + 700; y += 140) {
+    s += line(bx - 400, y, bx - 360, y, BLUE, 3, 0.4);
+    s += line(bx + 360, y, bx + 400, y, BLUE, 3, 0.4);
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  var shake = Math.sin(u * 50) * 4 * pulse(u, 0.5, 0.4);
+  s += '<g ' + camera(1.1, shake, 0) + '>';
+
+  var rowY = 960;
+  s += rrect(340, rowY, 220, 120, 24, BLUE, 0.6);
+  s += rrect(740, rowY, 220, 120, 24, BLUE, 0.8);
+
+  s += commuter(720, rowY - 10, DIM, true, false, 0.9);
+
+  // Awkward squeeze interaction: Amber pressed hard against window, Coral squeezing past
+  var squeezeProgress = smooth(ramp(u, 0.1, 0.9));
+  var coralX = lerp(200, 600, squeezeProgress);
+  s += commuter(coralX, rowY + 40, CORAL, false, false, 1.0);
+
+  // Amber figure contorting / leaning sideways
+  s += '<g transform="translate(820, ' + (rowY - 10) + ') rotate(-25)">';
+  s += commuter(0, 0, AMBER, true, true, 1.0);
+  s += '</g>';
+
+  // Micro friction collision sparks (Coral red flashes)
+  if (Math.sin(u * 40) > 0) {
+    s += ring(720, rowY + 20, 35, CORAL, 5, 0.9);
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  var rowY = 960;
+  // Aisle seat glowing warm amber / chosen proactively
+  s += rrect(340, rowY, 220, 120, 24, AMBER, 0.5);
+  s += rrect(740, rowY, 220, 120, 24, BLUE, 0.4);
+  s += rrectStroke(340, rowY, 220, 120, 24, AMBER, 4, 1.0);
+
+  // Commuter proactively takes the aisle seat
+  s += commuter(340, rowY - 10, AMBER, true, true, 1.0);
+
+  // Red figure passes freely in the wide aisle without friction
+  var passProgress = smooth(ramp(u, 0.2, 0.8));
+  var passX = lerp(200, 880, passProgress);
+  s += commuter(passX, rowY + 120, CORAL, false, false, 0.8);
+
+  // Smiling indicator / checkmark ring around hero
+  if (u > 0.6) {
+    s += ring(340, rowY - 70, 25, AMBER, 4, (u - 0.6) * 2.5);
+  }
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

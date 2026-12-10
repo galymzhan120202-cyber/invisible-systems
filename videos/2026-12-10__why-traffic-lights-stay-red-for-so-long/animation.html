@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Traffic Lights Stay Red For So Long</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #111111; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #111111; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#111111"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var BG    = "#111111";
+var AMBER = "#FFB000";              // YOU / amber stickman car
+var BLUE  = "#00A3FF";              // signal blue / coordination waves
+var CORAL = "#FF4D4D";              // coral red / frustrating stops
+var DIM   = "#4A5568";              // muted grey for background structures
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Hero element: Boxy stick-figure car with driver head and steering/gaze */
+function car(x, y, col, headTurn, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // car body
+  g += '<rect x="' + (x - 90) + '" y="' + (y - 45) + '" width="180" height="90" rx="26" fill="none" stroke="' + col + '" stroke-width="10"/>';
+  // cabin roof line
+  g += line(x - 35, y - 45, x + 45, y - 45, col, 8);
+  // driver head
+  g += dot(x - 10, y - 72, 18, col);
+  // steering wheel or hands
+  if (headTurn) {
+    g += line(x - 10, y - 72, x - 30, y - 55, WHITE, 6);
+  } else {
+    g += line(x - 10, y - 72, x + 5, y - 55, WHITE, 6);
+  }
+  // wheels
+  g += dot(x - 55, y + 45, 14, col);
+  g += dot(x + 55, y + 45, 14, col);
+  g += '</g>';
+  return g;
+}
+
+/* Towering traffic light signal box */
+function trafficLightBox(x, y, activeColor, pulseVal) {
+  var g = '<g>';
+  // pole extending down to bottom
+  g += line(x, y + 120, x, BOT, DIM, 12, 0.6);
+  // housing
+  g += rrect(x, y, 90, 260, 20, DIM, 0.9);
+  g += rrectStroke(x, y, 90, 260, 20, WHITE, 4, 0.3);
+
+  var rCol = (activeColor === 'RED') ? CORAL : '#441111';
+  var yCol = (activeColor === 'YELLOW') ? AMBER : '#443300';
+  var gCol = (activeColor === 'GREEN') ? BLUE : '#113322';
+
+  var rOp = (activeColor === 'RED') ? (0.6 + 0.4 * pulseVal) : 0.3;
+  var gOp = (activeColor === 'GREEN') ? (0.6 + 0.4 * pulseVal) : 0.3;
+
+  g += dot(x, y - 75, 26, rCol, rOp);
+  if (activeColor === 'RED') g += ring(x, y - 75, 34, CORAL, 4, 0.5 * pulseVal);
+
+  g += dot(x, y, 26, yCol, 0.4);
+  g += dot(x, y + 75, 26, gCol, gOp);
+  if (activeColor === 'GREEN') g += ring(x, y + 75, 34, BLUE, 4, 0.5 * pulseVal);
+
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED — Alone at 3 AM red light */
+function scene1(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Street ground line
+  s += line(0, BOT - 40, W, BOT - 40, WHITE, 8, 0.8);
+  // Towering traffic light at right
+  var pulseVal = Math.sin(u * Math.PI * 4);
+  s += trafficLightBox(780, 520, 'RED', pulseVal);
+
+  // Lonely stickman car idling at left-center
+  var carX = 320;
+  var idleBob = Math.sin(u * Math.PI * 3) * 3;
+  s += car(carX, BOT - 90 + idleBob, AMBER, false, 1.0);
+
+  // Frustrated tap / thought bubble dots above driver
+  var tapCycle = (u * 3) % 1;
+  s += dot(carX - 10, 1120 - tapCycle * 60, 6, CORAL, (1 - tapCycle) * 0.8);
+  s += dot(carX - 25, 1080 - tapCycle * 60, 8, CORAL, (1 - tapCycle) * 0.6);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO — Light turns green, car shoots across */
+function scene2(u) {
+  var s = '';
+  // Camera pans right tracking the car
+  var carX = lerp(200, 1100, easeIn(u));
+  var camTx = clamp(-(carX - CX), -400, 0);
+
+  s += '<g ' + camera(1.0, camTx, 0) + '>';
+  s += line(0, BOT - 40, 1600, BOT - 40, WHITE, 8, 0.8);
+
+  // Fading traffic light behind
+  s += trafficLightBox(780, 520, 'GREEN', 1.0);
+
+  // Speed streak lines
+  for (var i = 0; i < 8; i++) {
+    var sx = carX - 120 - i * 50 - (u * 300 * rnd(i));
+    s += line(sx, BOT - 120, sx - 80, BOT - 120, WHITE, 4, 0.4);
+  }
+
+  // Moving car with leaning/acceleration tilt
+  s += car(carX, BOT - 90, AMBER, true, 1.0);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH — Slamming brakes at next red light */
+function scene3(u) {
+  var s = '';
+  // Camera zooms in slightly on windshield / braking action
+  var zoom = lerp(1.0, 1.25, smooth(u));
+  s += '<g ' + camera(zoom, 0, 100 * smooth(u)) + '>';
+  s += line(0, BOT - 40, W, BOT - 40, WHITE, 8, 0.8);
+
+  // Another towering traffic light ahead glowing coral red
+  var pulseVal = Math.sin(u * Math.PI * 6);
+  s += trafficLightBox(820, 520, 'RED', pulseVal);
+
+  // Car decelerating to a stop around X=680
+  var carX = lerp(900, 680, easeOut(u));
+  s += car(carX, BOT - 90, AMBER, false, 1.0);
+
+  // Brake light flare / coral red flash
+  if (u > 0.3) {
+    var flashOp = Math.sin(u * Math.PI * 10) * 0.5 + 0.5;
+    s += '<rect x="' + (carX - 95) + '" y="' + (BOT - 120) + '" width="20" height="20" rx="6" fill="' + CORAL + '" opacity="' + flashOp + '"/>';
+    // red warning target lines pointing at car
+    s += pathTag("M " + (carX - 40) + " 800 L " + (carX - 40) + " " + (BOT - 150), CORAL, 4, 0.7 * flashOp);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND — Top-down orthographic view, synchronized blue platoons */
+function scene4(u) {
+  var s = '';
+  // Smooth transition tilting up to top-down grid view
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Blueprint grid lines
+  for (var gx = 180; gx < W; gx += 180) {
+    s += line(gx, TOP, gx, BOT, BLUE, 2, 0.15);
+  }
+  for (var gy = TOP + 100; gy < BOT; gy += 200) {
+    s += line(0, gy, W, gy, BLUE, 2, 0.15);
+  }
+
+  // Main vertical highway lanes
+  s += rrect(CX, CY, 220, BOT - TOP, 0, DIM, 0.25);
+  s += line(CX - 110, TOP, CX - 110, BOT, WHITE, 6, 0.5);
+  s += line(CX + 110, TOP, CX + 110, BOT, WHITE, 6, 0.5);
+  s += line(CX, TOP, CX, BOT, WHITE, 4, 0.3); // dashed center
+
+  // Synchronized Blue Platoon bracket enclosing multiple cars
+  var platoonY = lerp(BOT, TOP, u);
+  s += rrectStroke(CX, platoonY, 180, 500, 30, BLUE, 6, 0.85);
+  s += rrect(CX, platoonY, 180, 500, 30, BLUE, 0.12);
+
+  // Cars inside the platoon block
+  for (var c = -2; c <= 2; c++) {
+    var cyPos = platoonY + c * 100;
+    if (cyPos > TOP + 50 && cyPos < BOT - 50) {
+      var isHero = (c === 0);
+      var cCol = isHero ? AMBER : WHITE;
+      s += '<rect x="' + (CX - 45) + '" y="' + (cyPos - 35) + '" width="90" height="70" rx="16" fill="' + cCol + '" opacity="0.9"/>';
+    }
+  }
+
+  // Coordination wave rings pulsing outward
+  var waveR = (u * 400) % 300;
+  s += ring(CX, platoonY, waveR, BLUE, 4, clamp(1 - waveR / 300, 0, 1));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE — Side street blocked by red barrier while main stream rolls */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Main vertical highway
+  s += rrect(CX, CY, 240, BOT - TOP, 0, DIM, 0.2);
+  s += line(CX - 120, TOP, CX - 120, BOT, WHITE, 6, 0.4);
+  s += line(CX + 120, TOP, CX + 120, BOT, WHITE, 6, 0.4);
+
+  // Main platoon rolling smoothly down center
+  for (var i = -3; i <= 3; i++) {
+    var py = ((TOP + (u * 800 + i * 160)) % (BOT - TOP)) + TOP;
+    s += '<rect x="' + (CX - 40) + '" y="' + (py - 30) + '" width="80" height="60" rx="14" fill="' + WHITE + '" opacity="0.85"/>';
+  }
+
+  // Intersecting side street crossing horizontally
+  s += rrect(CX, CY, W, 220, 0, DIM, 0.15);
+  s += line(0, CY - 110, W, CY - 110, WHITE, 6, 0.4);
+  s += line(0, CY + 110, W, CY + 110, WHITE, 6, 0.4);
+
+  // Thick coral red barrier line blocking side street
+  s += line(CX - 120, CY - 110, CX - 120, CY + 110, CORAL, 12, 0.95);
+  s += ring(CX - 120, CY, 35, CORAL, 6, 0.8);
+
+  // Stranded side lane cars waiting indefinitely behind barrier, glowing coral
+  for (var sc = 1; sc <= 4; sc++) {
+    var sx = CX - 120 - sc * 130;
+    if (sx > 60) {
+      s += '<rect x="' + (sx - 45) + '" y="' + (CY - 30) + '" width="90" height="60" rx="14" fill="none" stroke="' + CORAL + '" stroke-width="8"/>';
+      s += dot(sx, CY - 50, 12, CORAL, 0.8);
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE — Night profile view with calm amber car and blue overhead pulse */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Return to night road profile view
+  s += line(0, BOT - 40, W, BOT - 40, WHITE, 8, 0.8);
+
+  // Towering traffic light overhead glowing soft blue coordinate pulse
+  var pulseVal = Math.sin(u * Math.PI * 3);
+  s += trafficLightBox(780, 520, 'GREEN', pulseVal);
+
+  // Overhead coordination wave canopy arc spanning the scene
+  var arcPath = "M 100 400 Q 540 150 980 400";
+  s += pathTag(arcPath, BLUE, 6, 0.7);
+  s += pathTag(arcPath, BLUE, 24, 0.2 * (0.5 + 0.5 * pulseVal));
+
+  // Amber car waiting calmly at the intersection
+  s += car(320, BOT - 90, AMBER, false, 1.0);
+
+  // Peaceful upward glance / green/blue indicator gleam
+  s += line(310, BOT - 162, 330, BOT - 180, BLUE, 6, 0.9);
+  s += ring(330, BOT - 185, 12, BLUE, 3, 0.8);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

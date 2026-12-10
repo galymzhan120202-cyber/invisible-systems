@@ -1,0 +1,15 @@
+{
+  "id": "why-the-end-seat-on-a-bus-is-awkward",
+  "slug": "2026-12-10__why-the-end-seat-on-a-bus-is-awkward",
+  "title_working": "Why the End Seat on a Bus is Awkward",
+  "system": "predictable crowd behavior and entry/exit points",
+  "cluster": "traffic-and-crowds",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-10T22:28:40+00:00",
+  "produced_at": "2026-12-10T22:30:43+00:00",
+  "verify": "PASS",
+  "takeaway": "The aisle seat creates an unintended social barrier because it forces a negotiation for space every time someone needs to leave.",
+  "animation_source": "llm"
+}
