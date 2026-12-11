@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "Your phone lights up across the room, demanding your eyes right now. You rush to check it, expecting something urgent.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "It is just a random app reminding you of a sale. But when your friend texts, it stays completely silent in your pocket.",
+    "rate": "+5%",
+    "start": 10.2
+  },
+  {
+    "id": "scene-03",
+    "text": "You assume the system is broken, or that developers just want to trick you into opening their apps all day long.",
+    "rate": "+5%",
+    "start": 20.1
+  },
+  {
+    "id": "scene-04",
+    "text": "Behind the screen, an invisible scoring engine tracks your behavior, measuring how fast you dismiss or engage with every alert.",
+    "rate": "+5%",
+    "start": 30.0
+  },
+  {
+    "id": "scene-05",
+    "text": "The cost of this personalization is silent manipulation, training you to respond only to the cues the algorithm values most.",
+    "rate": "+5%",
+    "start": 39.9
+  },
+  {
+    "id": "scene-06",
+    "text": "Next time your phone buzzes, you realize it is not the message that matters, but your own history teaching the machine.",
+    "rate": "+5%",
+    "start": 49.8
+  }
+]

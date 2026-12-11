@@ -1,0 +1,15 @@
+{
+  "id": "why-your-phone-prioritizes-notifications",
+  "slug": "2026-12-11__why-your-phone-prioritizes-notifications",
+  "title_working": "Why Your Phone Vibrates for Some Notifications",
+  "system": "notification prioritization algorithms",
+  "cluster": "platforms-and-algorithms",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-11T23:15:40+00:00",
+  "produced_at": "2026-12-11T23:17:27+00:00",
+  "verify": "PASS",
+  "takeaway": "Your phone learns your habits to decide which pings deserve attention and which get buried silently.",
+  "animation_source": "llm"
+}
