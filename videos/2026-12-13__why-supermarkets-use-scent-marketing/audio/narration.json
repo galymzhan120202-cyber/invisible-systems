@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You walk into a grocery store needing just one single item, but the moment you step through the sliding glass doors, a rich wave of fresh pastry rolls washes over you.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "Your feet instantly turn toward the bakery section at the back of the store, fully convinced that your sudden craving comes from your own natural afternoon appetite.",
+    "rate": "+5%",
+    "start": 10.2
+  },
+  {
+    "id": "scene-03",
+    "text": "You check your grocery list, wondering why you are suddenly planning to buy three boxes of cinnamon rolls when you came in exclusively to pick up milk.",
+    "rate": "+5%",
+    "start": 20.1
+  },
+  {
+    "id": "scene-04",
+    "text": "The hidden mechanism is a thermal diffuser hidden near the ceiling vents, pumping engineered synthetic aroma compounds directly into the main entrance corridor.",
+    "rate": "+5%",
+    "start": 30.0
+  },
+  {
+    "id": "scene-05",
+    "text": "Retail science proves that olfactory signals bypass the rational processing centers of the human brain, triggering an immediate emotional response that alters your route.",
+    "rate": "+5%",
+    "start": 39.9
+  },
+  {
+    "id": "scene-06",
+    "text": "Tomorrow you will walk past those same ovens again, but now you recognize the invisible vapor trail before it steers your cart off course.",
+    "rate": "+5%",
+    "start": 49.8
+  }
+]

@@ -1,0 +1,15 @@
+{
+  "id": "why-you-get-different-search-results-on-different-devices",
+  "slug": "2026-12-13__why-you-get-different-search-results-on-different-devices",
+  "title_working": "Why Search Results Change By Device",
+  "system": "device fingerprinting and personalized search",
+  "cluster": "platforms-and-algorithms",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-13T21:23:28+00:00",
+  "produced_at": "2026-12-13T21:25:12+00:00",
+  "verify": "PASS",
+  "takeaway": "Search engines tailor results to your device profile, location, and history before you even finish typing.",
+  "animation_source": "llm"
+}

@@ -1,0 +1,15 @@
+{
+  "id": "why-games-have-cooldown-timers",
+  "slug": "2026-12-13__why-games-have-cooldown-timers",
+  "title_working": "Why Games Make You Wait To Act Again",
+  "system": "cooldown timers and pacing mechanics",
+  "cluster": "platforms-and-algorithms",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-13T21:20:54+00:00",
+  "produced_at": "2026-12-13T21:23:25+00:00",
+  "verify": "PASS",
+  "takeaway": "Forcing a pause between actions stops players from spamming simple inputs and transforms every button press into a deliberate tactical choice.",
+  "animation_source": "llm"
+}

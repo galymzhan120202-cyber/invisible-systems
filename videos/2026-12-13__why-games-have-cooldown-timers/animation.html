@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Games Make You Wait To Act Again</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> timers/rules
+var AMBER = "#F2A93B";              // warm amber  -> player desires / controller
+var CORAL = "#FF5B5B";              // coral red   -> spam / chaos
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape helpers ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Hero Stick Figure with Controller */
+function stickFigure(x, y, scale, armAngle, frozen, col, op) {
+  op = (op == null ? 1 : op);
+  scale = (scale == null ? 1 : scale);
+  var g = '<g transform="translate(' + x + ' ' + y + ') scale(' + scale + ')" opacity="' + op + '">';
+  
+  // Head
+  g += dot(0, -320, 48, col);
+  // Torso
+  g += line(0, -272, 0, -80, col, 12);
+  // Legs
+  g += line(0, -80, -50, 100, col, 12);
+  g += line(0, -80, 50, 100, col, 12);
+  
+  // Left arm (resting)
+  g += line(0, -220, -70, -120, col, 10);
+  
+  // Right arm holding controller
+  var handX = 90, handY = -180;
+  if (armAngle !== undefined) {
+    handX = 70 + Math.cos(armAngle) * 60;
+    handY = -180 + Math.sin(armAngle) * 60;
+  }
+  g += line(0, -220, handX, handY, col, 10);
+  
+  // Controller body (amber hero element)
+  g += rrect(handX + 25, handY, 70, 40, 12, AMBER, 0.95);
+  // D-pad & buttons on controller
+  g += dot(handX + 10, handY, 5, WHITE, 0.9);
+  g += dot(handX + 40, handY - 8, 4, frozen ? CORAL : WHITE, 0.9);
+  g += dot(handX + 52, handY, 4, frozen ? CORAL : WHITE, 0.9);
+
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED — stick figure freezes mid-swing */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.1, 1.25, smooth(u * 0.8));
+  var driftY = lerp(0, -60, smooth(u * 0.8));
+  s += '<g ' + camera(scale, 0, driftY) + '>';
+  
+  // Background grid / ambient lines
+  for (var i = 0; i < 8; i++) {
+    s += line(120 + i * 120, TOP, 120 + i * 120, BOT, DIM, 2, 0.15);
+  }
+
+  var freezeProgress = smooth(ramp(u, 0.3, 0.7));
+  var armAngle = lerp(0, -Math.PI * 0.6, freezeProgress);
+  s += stickFigure(CX, CY + 150, 1.2, armAngle, true, WHITE, 1);
+
+  // Glitch flash / freeze lines when stuck
+  if (u > 0.4 && u < 0.85) {
+    var p = (u * 10) % 1;
+    s += ring(CX + 120, CY - 60, 40 + p * 60, CORAL, 4, (1 - p) * 0.7);
+    s += line(CX + 80, CY - 100, CX + 180, CY - 140, CORAL, 6, 0.8);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO — frantic button mashing, red sparks */
+function scene2(u) {
+  var s = '';
+  var shake = Math.sin(u * 50) * 6 * pulse(u, 0.4, 0.3);
+  s += '<g ' + camera(1.2, shake, -40) + '>';
+
+  for (var i = 0; i < 8; i++) {
+    s += line(120 + i * 120, TOP, 120 + i * 120, BOT, DIM, 2, 0.15);
+  }
+
+  var twitch = Math.sin(u * Math.PI * 16) * 0.2;
+  s += stickFigure(CX, CY + 150, 1.2, -Math.PI * 0.5 + twitch, false, WHITE, 1);
+
+  // Red spark spam flying from controller
+  var numSparks = 12;
+  for (var j = 0; j < numSparks; j++) {
+    var sp = (u * 3 + rnd(j)) % 1;
+    var angle = rnd(j + 5) * Math.PI * 2;
+    var dist = sp * 280;
+    var sx = CX + 110 + Math.cos(angle) * dist;
+    var sy = CY - 30 + Math.sin(angle) * dist;
+    s += dot(sx, sy, lerp(8, 2, sp), CORAL, 1 - sp);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH — chaotic pile of failed spam attacks */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.1, 0, -20) + '>';
+
+  for (var i = 0; i < 8; i++) {
+    s += line(120 + i * 120, TOP, 120 + i * 120, BOT, DIM, 2, 0.15);
+  }
+
+  // Staring figure
+  s += stickFigure(CX, CY + 200, 1.1, 0, false, WHITE, 1);
+
+  // Collapsing pile of coral red inputs
+  var pileY = CY + 80;
+  var collapse = smooth(ramp(u, 0.1, 0.5));
+  var count = 24;
+  for (var k = 0; k < count; k++) {
+    var rx = CX + (rnd(k) - 0.5) * lerp(100, 400, collapse);
+    var ry = pileY + (rnd(k + 10) - 0.5) * lerp(40, 220, collapse) + k * 4;
+    var rw = 60 + rnd(k + 20) * 80;
+    s += rrect(rx, ry, rw, 22, 6, CORAL, 0.85);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND — controller transforms into pulsing signal-blue circular cooldown gauge */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  for (var i = 0; i < 8; i++) {
+    s += line(120 + i * 120, TOP, 120 + i * 120, BOT, DIM, 2, 0.15);
+  }
+
+  // Figure below the giant glowing timer ring
+  s += stickFigure(CX, CY + 250, 1.0, 0, false, WHITE, 1);
+
+  var morph = smooth(ramp(u, 0.15, 0.65));
+  var ringY = CY - 120;
+  var ringR = lerp(40, 220, morph);
+
+  // Transforming coral debris dissolving into blue ring
+  if (morph < 0.9) {
+    for (var c = 0; c < 16; c++) {
+      var angle = c / 16 * Math.PI * 2;
+      var dist = lerp(150, ringR, morph);
+      var px = CX + Math.cos(angle) * dist;
+      var py = ringY + Math.sin(angle) * dist;
+      s += dot(px, py, 10, c % 2 === 0 ? CORAL : BLUE, 1 - morph);
+    }
+  }
+
+  // Main signal-blue cooldown gauge
+  s += ring(CX, ringY, ringR, BLUE, lerp(12, 24, morph), 0.9);
+  
+  // Inner sweep indicator filling smoothly
+  var fillProgress = smooth(ramp(u, 0.3, 0.9));
+  s += ring(CX, ringY, ringR - 20, AMBER, 10, fillProgress);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE — chaotic mass of unthrottled red stick figures */
+function scene5(u) {
+  var s = '';
+  var scale = lerp(1.0, 0.75, smooth(u * 0.5));
+  s += '<g ' + camera(scale, 0, 80) + '>';
+
+  // Wide background grid collapsing into chaos
+  for (var i = 0; i < 12; i++) {
+    s += line(80 + i * 90, TOP, 80 + i * 90, BOT, DIM, 2, 0.1);
+  }
+
+  // Multiple chaotic unthrottled figures breaking apart
+  var numFigs = 9;
+  for (var f = 0; f < numFigs; f++) {
+    var fx = CX + (rnd(f) - 0.5) * 750 + Math.sin(u * 15 + f) * 60;
+    var fy = CY + (rnd(f + 20) - 0.5) * 900 + Math.cos(u * 12 + f) * 60;
+    var fcol = f % 2 === 0 ? CORAL : WHITE;
+    s += stickFigure(fx, fy, 0.7, rnd(f) * 4, true, fcol, 0.85);
+  }
+
+  // Faint outer blue ring remnant from previous scene fading out
+  s += ring(CX, CY - 100, 480, BLUE, 6, 0.3 * (1 - u));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE — calm stick figure, stabilized controller, final clean strike */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(0.75, 1.0, smooth(u * 0.6));
+  s += '<g ' + camera(scale, 0, lerp(80, 0, smooth(u * 0.6))) + '>';
+
+  for (var i = 0; i < 8; i++) {
+    s += line(120 + i * 120, TOP, 120 + i * 120, DIM, 2, 0.2);
+  }
+
+  // Calm figure holding stable controller
+  var strikeProg = smooth(ramp(u, 0.6, 0.9));
+  var armAngle = lerp(0, -Math.PI * 0.75, strikeProg);
+  s += stickFigure(CX, CY + 150, 1.1, armAngle, false, WHITE, 1);
+
+  // Completed signal-blue stabilizing ring floating above
+  var stabilize = smooth(ramp(u, 0.1, 0.5));
+  var ringY = CY - 180;
+  s += ring(CX, ringY, 140, BLUE, 10, stabilize * 0.85);
+  s += ring(CX, ringY, 110, AMBER, 8, stabilize * 0.9);
+
+  // Clean successful slash arc when striking
+  if (strikeProg > 0.05) {
+    var slashAlpha = clamp(strikeProg * 2, 0, 1);
+    s += pathTag("M " + (CX + 80) + " " + (CY - 50) + " Q " + (CX + 240) + " " + (CY - 120) + " " + (CX + 280) + " " + (CY + 40), WHITE, 14, slashAlpha);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { 
+  render(0); 
+  window.__ready = true; 
+}
+
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { 
+  boot(); 
+}
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

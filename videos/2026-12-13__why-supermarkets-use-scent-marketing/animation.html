@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Supermarkets Smell So Good</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#00A8FF";              // signal blue -> overhead diffuser / mechanism
+var AMBER = "#FFB000";              // warm amber -> consumer desire / bakery glow
+var CORAL = "#FF5555";              // coral red -> false internal hunger model
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function chevron(x, y, size, col, op) {
+  var d = "M " + (x - size) + " " + (y + size * 0.55) + " L " + x + " " + (y - size * 0.55) + " L " + (x + size) + " " + (y + size * 0.55);
+  return pathTag(d, col, 12, op);
+}
+
+/* persistent heroic shopping cart + stick figure morphing element */
+function shoppingCartAndShopper(x, y, col, scale, op) {
+  op = (op == null ? 1 : op);
+  scale = (scale == null ? 1 : scale);
+  var g = '<g transform="translate(' + x + ' ' + y + ') scale(' + scale + ')" opacity="' + op + '">';
+  // shopper head
+  g += dot(0, -110, 22, WHITE);
+  // body
+  g += line(0, -88, 0, -20, WHITE, 9);
+  // legs walking
+  g += line(0, -20, -24, 30, WHITE, 9);
+  g += line(0, -20, 24, 30, WHITE, 9);
+  // shopping cart basket body in amber
+  g += '<rect x="-60" y="-30" width="100" height="70" rx="14" fill="none" stroke="' + col + '" stroke-width="10"/>';
+  // handle
+  g += line(40, -30, 70, -60, col, 9);
+  // wheels
+  g += dot(-35, 52, 12, col);
+  g += dot(25, 52, 12, col);
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES (0-60s)
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.05, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  // background store architecture
+  s += rrect(CX, (TOP + BOT) / 2, 800, BOT - TOP - 100, 40, "#111111", 1);
+  s += rrectStroke(CX, (TOP + BOT) / 2, 800, BOT - TOP - 100, 40, DIM, 3, 0.4);
+
+  // sliding glass doorway entry frame at bottom
+  var doorOpen = smooth(ramp(u, 0.05, 0.25));
+  var doorY = 1500;
+  s += rrectStroke(CX, doorY, 500, 360, 20, WHITE, 6, 0.9);
+  s += line(CX - 250 + doorOpen * 180, doorY - 180, CX - 250 + doorOpen * 180, doorY + 180, BLUE, 8, 0.8);
+  s += line(CX + 250 - doorOpen * 180, doorY - 180, CX + 250 - doorOpen * 180, doorY + 180, BLUE, 8, 0.8);
+
+  // warm amber aroma waves drifting down from top bakery area
+  for (var i = 0; i < 5; i++) {
+    var waveY = TOP + 120 + i * 180 + Math.sin(u * Math.PI * 4 + i) * 20;
+    var waveW = 300 + i * 80;
+    s += pathTag("M " + (CX - waveW) + " " + waveY + " Q " + CX + " " + (waveY - 50) + " " + (CX + waveW) + " " + waveY, AMBER, 8, (0.3 + 0.15 * i) * smooth(ramp(u, 0.2, 0.5)));
+  }
+
+  // walking shopper entering from bottom door
+  var shopperY = lerp(1650, 1100, smooth(ramp(u, 0.1, 0.8)));
+  s += shoppingCartAndShopper(CX, shopperY, AMBER, 1, smooth(ramp(u, 0.05, 0.2)));
+
+  // single item icon floating near shopper (milk bottle representation)
+  var itemY = shopperY - 160;
+  s += rrect(CX + 140, itemY, 40, 70, 10, WHITE, 0.85);
+  s += rrectStroke(CX + 140, itemY - 45, 24, 24, 6, WHITE, 5, 0.85);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO */
+function scene2(u) {
+  var s = '';
+  var panX = lerp(0, 260, smooth(u));
+  s += '<g ' + camera(1.0, panX, 0) + '>';
+  // store floor grid
+  for (var x = -200; x < 1400; x += 160) {
+    s += line(x, TOP, x, BOT, DIM, 2, 0.15);
+  }
+  for (var y = TOP; y < BOT; y += 160) {
+    s += line(0, y, 1080, y, DIM, 2, 0.15);
+  }
+
+  // bakery corner glow at top right
+  s += ring(860, 450, 320, AMBER, 40, 0.25);
+  s += ring(860, 450, 200, AMBER, 30, 0.35);
+
+  // curved path toward bakery
+  var pathD = "M 300 1100 Q 600 1100 820 560";
+  s += pathTag(pathD, AMBER, 10, 0.6);
+
+  // animated progress along curve
+  var tPath = smooth(u);
+  var cartX = lerp(300, 820, tPath);
+  var cartY = lerp(1100, 560, tPath);
+  var cartAngle = lerp(0, -45, tPath);
+
+  s += '<g transform="translate(' + cartX + ' ' + cartY + ') rotate(' + cartAngle + ')">';
+  s += shoppingCartAndShopper(0, 0, AMBER, 1, 1);
+  s += '</g>';
+
+  // appetite cravings floating up
+  for (var c = 0; c < 4; c++) {
+    var cp = (u * 2 + c / 4) % 1;
+    s += chevron(cartX + 80, cartY - 80 - cp * 120, 24, AMBER, (1 - cp) * 0.8);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 260, 0) + '>';
+  // static medium shot near bakery
+  s += rrect(860, 450, 380, 380, 40, "#1a1200", 0.9);
+  s += rrectStroke(860, 450, 380, 380, 40, AMBER, 6, 0.8);
+
+  // oven flame/glow inside bakery
+  s += ring(860, 450, 120, AMBER, 16, 0.5 + 0.3 * Math.sin(u * Math.PI * 6));
+
+  // shopper stopped holding list icon
+  var shopperX = 640, shopperY = 700;
+  s += shoppingCartAndShopper(shopperX, shopperY, AMBER, 1, 1);
+
+  // grocery list board in hand
+  s += rrect(shopperX - 70, shopperY - 40, 80, 110, 12, WHITE, 0.95);
+  s += line(shopperX - 90, shopperY - 70, shopperX - 50, shopperY - 70, DIM, 6);
+  s += line(shopperX - 90, shopperY - 30, shopperX - 50, shopperY - 30, AMBER, 6);
+  s += line(shopperX - 90, shopperY + 10, shopperX - 50, shopperY + 10, AMBER, 6);
+
+  // pulsing coral red question marks overhead representing false hunger/confusion
+  var qPulse = 0.6 + 0.4 * Math.sin(u * Math.PI * 5);
+  s += '<g opacity="' + qPulse + '">';
+  // question mark symbol constructed from paths/circles
+  var qx = shopperX, qy = shopperY - 260;
+  s += pathTag("M " + (qx - 30) + " " + (qy - 30) + " C " + (qx - 30) + " " + (qy - 80) + ", " + (qx + 30) + " " + (qy - 80) + ", " + (qx + 30) + " " + (qy - 30) + " C " + (qx + 30) + " " + (qy - 10) + ", " + qx + " " + qx + ", " + qx + " " + (qy + 20), CORAL, 14);
+  s += dot(qx, qy + 60, 10, CORAL);
+  s += '</g>';
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND */
+function scene4(u) {
+  var s = '';
+  // Vertical upward tilt from shopper to ceiling vent
+  var tiltY = lerp(0, 700, smooth(u));
+  s += '<g ' + camera(1.0, 260, tiltY) + '>';
+
+  // ceiling structure
+  s += rrect(640, -100, 900, 400, 30, "#081826", 1);
+  s += rrectStroke(640, -100, 900, 400, 30, BLUE, 6, 0.8);
+
+  // signal blue thermal diffuser grille
+  var ventX = 640, ventY = -120;
+  s += rrect(ventX, ventY, 300, 100, 16, "#000000", 1);
+  s += rrectStroke(ventX, ventY, 300, 100, 16, BLUE, 8, 1);
+  for (var v = -110; v <= 110; v += 40) {
+    s += line(ventX + v, ventY - 35, ventX + v, ventY + 35, BLUE, 6, 0.9);
+  }
+
+  // signal blue particle streams pumping downward
+  var pPhase = u * 4;
+  for (var p = 0; p < 8; p++) {
+    var py = ventY + 60 + ((pPhase + rnd(p)) % 1) * 900;
+    var px = ventX - 120 + rnd(p + 15) * 240 + Math.sin(py * 0.02) * 30;
+    s += dot(px, py, lerp(8, 16, (py - ventY) / 900), BLUE, lerp(0.9, 0.2, (py - ventY) / 900));
+  }
+
+  // shopper looking up from below
+  var shopperX = 640, shopperY = 1100;
+  s += shoppingCartAndShopper(shopperX, shopperY, AMBER, 1, 1);
+  // head tilted back looking up
+  s += line(shopperX, shopperY - 110, shopperX + 25, shopperY - 140, WHITE, 9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE */
+function scene5(u) {
+  var s = '';
+  // Zoom in on the brain icon as wave lines connect directly to impulse centers
+  var zoom = lerp(1.0, 1.4, smooth(u));
+  s += '<g ' + camera(zoom, 0, -200) + '>';
+
+  // stylized human head profile outline in dim grey
+  var hx = CX, hy = 960;
+  s += pathTag("M " + (hx - 120) + " " + (hy + 220) + " C " + (hx - 200) + " " + (hy + 100) + ", " + (hx - 220) + " " + (hy - 120) + ", " + (hx - 80) + " " + (hy - 240) + " C " + (hx + 40) + " " + (hy - 320) + ", " + (hx + 220) + " " + (hy - 180) + ", " + (hx + 200) + " " + hy + " C " + (hx + 180) + " " + (hy + 120) + ", " + (hx + 120) + " " + (hy + 220) + ", " + (hx + 80) + " " + (hy + 220) + " Z", DIM, 6, 0.4);
+
+  // signal blue brain outline in emotion center (limbic system)
+  var bx = hx - 20, by = hy - 40;
+  s += rrect(bx, by, 180, 120, 40, "#001a33", 0.9);
+  s += rrectStroke(bx, by, 180, 120, 40, BLUE, 8, 1);
+
+  // rational cortex (bypassed, dimmed)
+  s += rrect(bx + 20, by - 80, 140, 70, 25, "#111", 0.8);
+  s += rrectStroke(bx + 20, by - 80, 140, 70, 25, DIM, 4, 0.4);
+
+  // scent wave streams entering directly into emotion center, bypassing rational
+  var flowProg = (u * 3) % 1;
+  for (var i = 0; i < 6; i++) {
+    var startY = hy + 400;
+    var targetY = by + (i - 2.5) * 18;
+    var curY = lerp(startY, targetY, smooth(clamp((u * 1.5 - i * 0.1), 0, 1)));
+    s += dot(bx - 180 + (i * 25), curY, 10, BLUE, 0.9);
+  }
+
+  // emotional impulse highlight pulse
+  var pulseRing = (u * 4) % 1;
+  s += ring(bx, by, 40 + pulseRing * 120, BLUE, 6, 1 - pulseRing);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  // Camera pulls back to reveal entire store layout as shopper continues past bakery
+  var scale = lerp(1.4, 0.9, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+
+  // full store layout grid
+  s += rrect(CX, (TOP + BOT) / 2, 920, BOT - TOP - 80, 40, "#0a0a0a", 1);
+  s += rrectStroke(CX, (TOP + BOT) / 2, 920, BOT - TOP - 80, 40, DIM, 3, 0.4);
+
+  // bakery at top right with blue warning aura (recognized scent)
+  s += rrect(820, 400, 320, 280, 30, "#1a0808", 0.9);
+  s += rrectStroke(820, 400, 320, 280, 30, AMBER, 6, 0.8);
+  // signal blue awareness ring around bakery
+  s += ring(820, 400, 180, BLUE, 6, 0.7);
+
+  // blue vapor trail flowing from bakery
+  for (var i = 0; i < 6; i++) {
+    var vx = lerp(820, 300, (u + i * 0.15) % 1);
+    var vy = lerp(450, 1200, (u + i * 0.15) % 1);
+    s += dot(vx, vy, 12, BLUE, 0.8);
+  }
+
+  // Shopper navigating straight past bakery with confidence (moving vertically down straight lane)
+  var walkY = lerp(700, 1500, smooth(u));
+  s += shoppingCartAndShopper(300, walkY, AMBER, 1, 1);
+
+  // straight trajectory line showing avoided turn
+  s += pathTag("M 300 1500 L 300 600", WHITE, 6, 0.8);
+  // checkmark icon at bottom completion
+  if (u > 0.7) {
+    var cx = 300, cy = 520;
+    s += ring(cx, cy, 50, BLUE, 6, 0.9);
+    s += pathTag("M " + (cx - 20) + " " + cy + " L " + (cx - 5) + " " + (cy + 20) + " L " + (cx + 25) + " " + (cy - 16), WHITE, 8, 0.9);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

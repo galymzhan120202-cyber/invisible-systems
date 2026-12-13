@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Search Results Change By Device</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> algorithm / data streams
+var AMBER = "#F2A93B";              // warm amber -> user / query card
+var CORAL = "#FF5B5B";              // coral red -> divergent results / error
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape helpers ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* persistent ambient background tracks / HUD grid lines */
+function ambientGrid(op) {
+  op = op == null ? 0.08 : op;
+  var g = '';
+  for (var y = TOP + 100; y < BOT; y += 200) {
+    g += line(100, y, W - 100, y, WHITE, 1, op);
+  }
+  for (var x = 200; x < W; x += 200) {
+    g += line(x, TOP, x, BOT, WHITE, 1, op * 0.5);
+  }
+  return g;
+}
+
+/* ---------- SCENES (0-10, 10-20, 20-30, 30-40, 40-50, 50-60) ---------- */
+
+/* SCENE 1 (0-10): YOU + NEED — stick figure typing on laptop & phone, holding glowing amber query card */
+function scene1(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += ambientGrid(0.06);
+
+  // Stick figure upper body centered at (540, 960)
+  var figX = 540, figY = 960;
+  // Head
+  s += dot(figX, figY - 260, 32, WHITE, 1);
+  // Torso & arms typing
+  s += line(figX, figY - 228, figX, figY - 80, WHITE, 10);
+  s += line(figX, figY - 180, figX - 220, figY - 110, WHITE, 8); // left arm to laptop
+  s += line(figX, figY - 180, figX + 220, figY - 110, WHITE, 8); // right arm to phone
+
+  // Laptop on the left (cx = 320, cy = 600)
+  var lapX = 320, lapY = 620;
+  s += rrect(lapX, lapY, 260, 160, 16, DIM, 0.4);
+  s += rrect(lapX, lapY + 85, 340, 24, 8, DIM, 0.5);
+  // Laptop screen glowing lines
+  s += line(lapX - 90, lapY - 40, lapX + 90, lapY - 40, BLUE, 6, 0.8);
+  s += line(lapX - 90, lapY - 10, lapX + 40, lapY - 10, WHITE, 6, 0.8);
+
+  // Phone on the right (cx = 760, cy = 620)
+  var phX = 760, phY = 620;
+  s += rrect(phX, phY, 120, 220, 20, DIM, 0.4);
+  s += rrectStroke(phX, phY, 130, 230, 24, WHITE, 4, 0.6);
+  // Phone screen glowing lines
+  s += line(phX - 35, phY - 60, phX + 35, phY - 60, BLUE, 5, 0.8);
+  s += line(phX - 35, phY - 30, phX + 15, phY - 30, WHITE, 5, 0.8);
+
+  // Hero Element: Glowing Amber Query Card floating above
+  var cardY = lerp(340, 360, Math.sin(u * Math.PI * 2));
+  var cardPulse = 0.8 + 0.2 * Math.sin(u * Math.PI * 4);
+  s += rrect(figX, cardY, 420, 90, 20, AMBER, 0.25 * cardPulse);
+  s += rrectStroke(figX, cardY, 420, 90, 20, AMBER, 4, cardPulse);
+  // Query glyph inside card (typing cursor & bars)
+  s += line(figX - 160, cardY, figX - 60, cardY, WHITE, 6, 0.9);
+  s += dot(figX - 40, cardY, 8, AMBER, 0.9);
+
+  // Desk surface
+  s += line(100, 740, W - 100, 740, WHITE, 6, 0.8);
+
+  // Bottom caption / UI frame
+  s += rrect(CX, 1650, 880, 160, 24, BLUE, 0.12);
+  s += rrectStroke(CX, 1650, 880, 160, 24, BLUE, 2, 0.4);
+  s += line(CX - 380, 1650, CX + 380, 1650, WHITE, 4, 0.7);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO — screens flash divergent results in coral red, shocking stick figure */
+function scene2(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += ambientGrid(0.06);
+
+  var figX = 540, figY = 960;
+  s += dot(figX, figY - 260, 32, WHITE, 1);
+  // Shocked pose: arms raised slightly
+  s += line(figX, figY - 228, figX, figY - 80, WHITE, 10);
+  s += line(figX, figY - 180, figX - 180, figY - 220, WHITE, 8);
+  s += line(figX, figY - 180, figX + 180, figY - 220, WHITE, 8);
+
+  var lapX = 320, lapY = 620;
+  var phX = 760, phY = 620;
+
+  // Devices with divergent coral error results
+  s += rrect(lapX, lapY, 260, 160, 16, CORAL, 0.25);
+  s += rrectStroke(lapX, lapY, 260, 160, 16, CORAL, 4, 0.9);
+  s += line(lapX - 80, lapY - 20, lapX + 80, lapY - 20, CORAL, 8, 0.9); // error cross bar
+  s += line(lapX - 50, lapY + 20, lapX + 50, lapY + 20, WHITE, 6, 0.7);
+
+  s += rrect(phX, phY, 120, 220, 20, CORAL, 0.25);
+  s += rrectStroke(phX, phY, 120, 220, 20, CORAL, 4, 0.9);
+  s += ring(phX, phY, 36, CORAL, 6, 0.9); // error ring
+
+  // Splitting / diverging paths indicator from query card
+  var flash = Math.sin(u * Math.PI * 6);
+  s += pathTag("M " + figX + " 420 Q " + (figX - 200) + " 320 " + lapX + " " + (lapY - 90), CORAL, 6, 0.8);
+  s += pathTag("M " + figX + " 420 Q " + (figX + 200) + " 320 " + phX + " " + (phY - 120), CORAL, 6, 0.8);
+
+  // Floating error alert badges
+  s += ring(lapX, lapY - 130, 24, CORAL, 5, 0.9);
+  s += line(lapX - 8, lapY - 138, lapX + 8, lapY - 122, CORAL, 5, 0.9);
+  s += line(lapX - 8, lapY - 122, lapX + 8, lapY - 138, CORAL, 5, 0.9);
+
+  s += ring(phX, phY - 150, 24, CORAL, 5, 0.9);
+  s += line(phX - 8, phY - 158, phX + 8, phY - 142, CORAL, 5, 0.9);
+  s += line(phX - 8, phY - 142, phX + 8, phY - 158, CORAL, 5, 0.9);
+
+  s += line(100, 740, W - 100, 740, WHITE, 6, 0.8);
+
+  // Bottom container
+  s += rrect(CX, 1650, 880, 160, 24, CORAL, 0.12);
+  s += rrectStroke(CX, 1650, 880, 160, 24, CORAL, 2, 0.4);
+  s += line(CX - 380, 1650, CX + 380, 1650, WHITE, 4, 0.7);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH — zooming into settings icon as it spins and flashes red */
+function scene3(u) {
+  var s = '';
+  // Camera zoom into phone settings icon region (cx = 760, cy = 620)
+  var zoom = lerp(1.0, 2.2, smooth(u));
+  var tx = lerp(0, -220, smooth(u));
+  var ty = lerp(0, 300, smooth(u));
+
+  s += '<g ' + camera(zoom, tx, ty) + '>';
+  s += ambientGrid(0.06);
+
+  var phX = 760, phY = 620;
+  s += rrect(phX, phY, 200, 340, 24, DIM, 0.3);
+  s += rrectStroke(phX, phY, 200, 340, 24, WHITE, 4, 0.7);
+
+  // Connection bars flashing red
+  for (var i = 0; i < 4; i++) {
+    var barH = 20 + i * 15;
+    var col = (i === 2 || i === 3) ? CORAL : WHITE;
+    s += rrect(phX - 60 + i * 40, phY - 100, 24, barH, 4, col, 0.9);
+  }
+
+  // Spinning settings gear icon in coral red
+  var rot = u * Math.PI * 4;
+  s += '<g transform="translate(' + phX + ' ' + (phY + 40) + ') rotate(' + (rot * 57.2958) + ')">';
+  s += ring(0, 0, 56, CORAL, 10, 0.9);
+  for (var g = 0; g < 6; g++) {
+    var ang = g * Math.PI / 3;
+    var gx = Math.cos(ang) * 66, gy = Math.sin(ang) * 66;
+    s += dot(gx, gy, 8, CORAL, 0.9);
+  }
+  s += '</g>';
+
+  // Digging toggle switches
+  s += rrect(phX, phY + 120, 140, 36, 18, CORAL, 0.4);
+  s += dot(phX + 40, phY + 120, 14, WHITE, 0.9);
+
+  // Background stick figure partially visible
+  s += dot(540, 700, 24, DIM, 0.4);
+
+  // Bottom container
+  s += rrect(CX, 1650, 880, 160, 24, CORAL, 0.12);
+  s += rrectStroke(CX, 1650, 880, 160, 24, CORAL, 2, 0.4);
+  s += line(CX - 380, 1650, CX + 380, 1650, WHITE, 4, 0.7);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND — query card morphs into signal-blue data stream of device fingerprints & hardware specs */
+function scene4(u) {
+  var s = '';
+  // Smooth upward pan
+  var panY = lerp(0, -180, smooth(u));
+  s += '<g ' + camera(1.0, 0, panY) + '>';
+  s += ambientGrid(0.08);
+
+  // Server stack / data hub at top
+  s += rrect(CX, 300, 600, 120, 20, BLUE, 0.25);
+  s += rrectStroke(CX, 300, 600, 120, 20, BLUE, 4, 0.8);
+  for (var st = 0; st < 3; st++) {
+    s += line(CX - 240 + st * 240, 280, CX - 180 + st * 240, 280, WHITE, 6, 0.9);
+    s += dot(CX - 210 + st * 240, 320, 8, BLUE, 0.9);
+  }
+
+  // Signal-blue data stream nodes connecting device up to server
+  var morphT = smooth(u);
+  for (var i = 0; i < 7; i++) {
+    var nodeY = lerp(1300, 480, (i / 6 + u * 0.2) % 1);
+    var nodeX = CX + Math.sin(i * 2.1 + u * Math.PI * 2) * 180 * morphT;
+    s += rrect(nodeX, nodeY, 160, 48, 10, BLUE, 0.35);
+    s += rrectStroke(nodeX, nodeY, 160, 48, 10, BLUE, 2, 0.8);
+    // Data glyph bars inside node
+    s += line(nodeX - 50, nodeY, nodeX + 30, nodeY, WHITE, 4, 0.8);
+    s += dot(nodeX - 60, nodeY, 5, WHITE, 0.8);
+  }
+
+  // Central connecting beams
+  s += pathTag("M " + CX + " 1350 L " + CX + " 420", BLUE, 6, 0.5);
+
+  // Device base at bottom emitting the fingerprint stream
+  s += rrect(CX, 1450, 320, 180, 24, DIM, 0.4);
+  s += rrectStroke(CX, 1450, 320, 180, 24, WHITE, 4, 0.8);
+  s += line(CX - 100, 1400, CX + 100, 1400, BLUE, 6, 0.9);
+
+  // Bottom container
+  s += rrect(CX, 1750, 880, 140, 24, BLUE, 0.15);
+  s += rrectStroke(CX, 1750, 880, 140, 24, BLUE, 2, 0.4);
+  s += line(CX - 380, 1750, CX + 380, 1750, WHITE, 4, 0.7);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE — invisible filters stack up, sorting and blocking search results in funnel */
+function scene5(u) {
+  var s = '';
+  // Camera tilt down / scale
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += ambientGrid(0.06);
+
+  // Funnel structure in center (wide top narrowing down)
+  var fTopY = 380, fBotY = 1250;
+  var pathStr = "M 240 " + fTopY + " L 840 " + fTopY + " L 620 " + fBotY + " L 460 " + fBotY + " Z";
+  s += pathTag(pathStr, BLUE, 4, 0.3);
+  s += '<path d="' + pathStr + '" fill="' + BLUE + '" opacity="0.08"/>';
+
+  // Amber preference tags dropping into funnel
+  var nTags = 6;
+  for (var i = 0; i < nTags; i++) {
+    var p = (u * 1.5 + i / nTags) % 1;
+    var tagY = lerp(fTopY + 40, fBotY - 40, p);
+    var tagW = lerp(320, 120, p);
+    var op = 1 - p * 0.5;
+    s += rrect(CX, tagY, tagW, 44, 10, AMBER, 0.25 * op);
+    s += rrectStroke(CX, tagY, tagW, 44, 10, AMBER, 3, 0.8 * op);
+    s += line(CX - tagW / 3, tagY, CX + tagW / 3, tagY, WHITE, 4, 0.9 * op);
+  }
+
+  // Filter barrier slots across the funnel
+  for (var f = 0; f < 3; f++) {
+    var barY = fTopY + 280 + f * 260;
+    var barW = lerp(540, 320, f * 0.3);
+    s += rrect(CX, barY, barW, 20, 6, CORAL, 0.4);
+    s += rrectStroke(CX, barY, barW, 20, 6, CORAL, 2, 0.8);
+    // Blocked red indicator dots
+    s += dot(CX - barW / 2 - 30, barY, 10, CORAL, 0.9);
+    s += dot(CX + barW / 2 + 30, barY, 10, CORAL, 0.9);
+  }
+
+  // Bottom filtered output stream
+  s += pathTag("M " + CX + " " + fBotY + " L " + CX + " 1550", BLUE, 8, 0.8);
+  s += dot(CX, 1550, 16, AMBER, 0.9);
+
+  // Bottom container
+  s += rrect(CX, 1720, 880, 140, 24, AMBER, 0.12);
+  s += rrectStroke(CX, 1720, 880, 140, 24, AMBER, 2, 0.4);
+  s += line(CX - 380, 1720, CX + 380, 1720, WHITE, 4, 0.7);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE — stick figure typing again, calm, transparent HUD overlay on screen */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += ambientGrid(0.08);
+
+  // Stick figure calm & typing at center
+  var figX = 540, figY = 960;
+  s += dot(figX, figY - 260, 32, WHITE, 1);
+  s += line(figX, figY - 228, figX, figY - 80, WHITE, 10);
+  s += line(figX, figY - 180, figX - 160, figY - 120, WHITE, 8);
+  s += line(figX, figY - 180, figX + 160, figY - 120, WHITE, 8);
+
+  // Wide screen terminal in front
+  var scX = 540, scY = 620;
+  s += rrect(scX, scY, 640, 300, 24, DIM, 0.3);
+  s += rrectStroke(scX, scY, 640, 300, 24, BLUE, 4, 0.8);
+
+  // Transparent HUD overlay grid on screen
+  for (var gx = scX - 280; gx <= scX + 280; gx += 80) {
+    s += line(gx, scY - 120, gx, scY + 120, BLUE, 1, 0.25);
+  }
+  for (var gy = scY - 100; gy <= scY + 100; gy += 50) {
+    s += line(scX - 280, gy, scX + 280, gy, BLUE, 1, 0.25);
+  }
+
+  // Glowing calm signal blue query card in both hands / center screen
+  var cardPulse = 0.85 + 0.15 * Math.sin(u * Math.PI * 4);
+  s += rrect(scX, scY, 460, 90, 20, BLUE, 0.35 * cardPulse);
+  s += rrectStroke(scX, scY, 460, 90, 20, BLUE, 4, cardPulse);
+  s += line(scX - 180, scY, scX + 80, scY, WHITE, 6, 0.9);
+  s += dot(scX + 110, scY, 8, BLUE, 0.9);
+
+  // Desk surface
+  s += line(100, 780, W - 100, 780, WHITE, 6, 0.8);
+
+  // Completion ring pulse at final moments
+  if (u > 0.7) {
+    var ringR = lerp(100, 400, (u - 0.7) / 0.3);
+    var ringOp = clamp(1 - (u - 0.7) / 0.3, 0, 1);
+    s += ring(scX, scY, ringR, BLUE, 4, ringOp * 0.8);
+  }
+
+  // Bottom container
+  s += rrect(CX, 1680, 880, 160, 24, BLUE, 0.15);
+  s += rrectStroke(CX, 1680, 880, 160, 24, BLUE, 2, 0.5);
+  s += line(CX - 380, 1680, CX + 380, 1680, WHITE, 4, 0.7);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
