@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Museum Tickets Have Entry Times</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> structured time slots / flow
+var AMBER = "#F2A93B";              // warm amber -> visitor desire / ticket
+var CORAL = "#FF5B5B";              // coral red -> crowd congestion / bottleneck
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* stick figure helper: head, torso, legs, arms */
+function stickFigure(x, y, col, pose, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // head
+  g += dot(x, y - 90, 22, col);
+  // torso
+  g += line(x, y - 68, x, y + 10, col, 8);
+  if (pose === 'reach') {
+    g += line(x, y - 40, x + 40, y - 60, col, 8); // arm reaching right
+    g += line(x, y - 40, x - 20, y - 20, col, 8); // arm down
+    g += line(x, y + 10, x - 20, y + 80, col, 8); // legs
+    g += line(x, y + 10, x + 20, y + 80, col, 8);
+  } else if (pose === 'sit') {
+    g += line(x, y - 40, x - 25, y - 20, col, 8); // arms resting
+    g += line(x, y - 40, x + 25, y - 20, col, 8);
+    g += line(x, y + 10, x - 35, y + 10, col, 8); // sitting thighs
+    g += line(x - 35, y + 10, x - 35, y + 70, col, 8); // calves down
+    g += line(x, y + 10, x + 20, y + 70, col, 8);
+  } else if (pose === 'walk') {
+    g += line(x, y - 40, x - 25, y - 10, col, 8);
+    g += line(x, y - 40, x + 25, y - 10, col, 8);
+    g += line(x, y + 10, x - 22, y + 80, col, 8);
+    g += line(x, y + 10, x + 22, y + 80, col, 8);
+  } else {
+    // standard upright
+    g += line(x, y - 40, x - 30, y - 10, col, 8);
+    g += line(x, y - 40, x + 30, y - 10, col, 8);
+    g += line(x, y + 10, x - 20, y + 80, col, 8);
+    g += line(x, y + 10, x + 20, y + 80, col, 8);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* persistent Hero Ticket/Token shape that morphs across scenes */
+function heroTicket(x, y, scale, phase, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g transform="translate(' + x + ' ' + y + ') scale(' + scale + ')" opacity="' + op + '">';
+  // Ticket outline
+  g += rrectStroke(0, 0, 110, 70, 12, AMBER, 6, 0.95);
+  // notches
+  g += ring(-55, 0, 12, '#000000', 5, 1);
+  g += ring(55, 0, 12, '#000000', 5, 1);
+  // inner barcode lines
+  g += line(-25, -18, -25, 18, AMBER, 4, 0.8);
+  g += line(-12, -18, -12, 18, AMBER, 8, 0.8);
+  g += line(5, -18, 5, 18, AMBER, 4, 0.8);
+  g += line(22, -18, 22, 18, AMBER, 6, 0.8);
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED — Grand museum facade & closed doors */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.02, 1.12, smooth(u * 0.9));
+  var driftY = lerp(0, 40, smooth(u * 0.9));
+  s += '<g ' + camera(scale, 0, driftY) + '>';
+
+  // Grand architecture facade (columns & heavy closed doors)
+  s += rrectStroke(CX, CY - 100, 700, 1100, 30, WHITE, 8, 0.4);
+  // Massive closed doors in center
+  s += rrectStroke(CX - 150, CY + 150, 260, 600, 16, WHITE, 8, 0.85);
+  s += rrectStroke(CX + 150, CY + 150, 260, 600, 16, WHITE, 8, 0.85);
+  // Door handles / lock
+  s += dot(CX - 40, CY + 150, 10, WHITE, 0.85);
+  s += dot(CX + 40, CY + 150, 10, WHITE, 0.85);
+
+  // Decorative arch and columns
+  s += line(CX - 300, TOP + 100, CX - 300, BOT - 100, WHITE, 8, 0.3);
+  s += line(CX + 300, TOP + 100, CX + 300, BOT - 100, WHITE, 8, 0.3);
+  s += pathTag("M " + (CX - 350) + " " + (TOP + 120) + " L " + CX + " " + (TOP + 20) + " L " + (CX + 350) + " " + (TOP + 120), WHITE, 8, 0.4);
+
+  // Giant blocked crowd line waiting
+  for (var i = 0; i < 7; i++) {
+    var fx = CX - 220 + i * 75;
+    var fy = BOT - 150 + (i % 2) * 15;
+    s += stickFigure(fx, fy, DIM, 'upright', 0.65);
+  }
+
+  // Hero stick figure in foreground tapping foot
+  var footTap = Math.sin(u * Math.PI * 12) * 8;
+  var heroX = 260, heroY = BOT - 140;
+  s += stickFigure(heroX, heroY, WHITE, 'upright', 1);
+  // Foot tap motion line
+  s += line(heroX + 20, heroY + 80, heroX + 35 + footTap, heroY + 80, WHITE, 6, 0.8);
+
+  // Hero holding amber ticket
+  var ticketBob = Math.sin(u * Math.PI * 6) * 4;
+  s += heroTicket(heroX + 65, heroY - 30 + ticketBob, 0.85, u);
+  s += line(heroX, heroY - 40, heroX + 55, heroY - 30 + ticketBob, WHITE, 7, 0.9); // arm holding ticket
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO — Velvet rope queue & waiting clock */
+function scene2(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Museum building shifted slightly right
+  s += rrectStroke(CX + 150, CY - 100, 600, 1100, 30, WHITE, 6, 0.25);
+
+  // Velvet rope queue barrier zig-zagging
+  s += pathTag("M 150 1450 L 500 1450 L 500 1200 L 200 1200 L 200 950 L 550 950", BLUE, 8, 0.7);
+  // Barrier posts
+  s += dot(150, 1450, 12, BLUE, 0.9);
+  s += dot(500, 1450, 12, BLUE, 0.9);
+  s += dot(500, 1200, 12, BLUE, 0.9);
+  s += dot(200, 1200, 12, BLUE, 0.9);
+  s += dot(200, 950, 12, BLUE, 0.9);
+  s += dot(550, 950, 12, BLUE, 0.9);
+
+  // Other waiting stick figures sitting on stone steps
+  s += stickFigure(280, 1410, DIM, 'sit', 0.8);
+  s += stickFigure(380, 1410, DIM, 'sit', 0.8);
+  s += stickFigure(320, 1160, DIM, 'sit', 0.8);
+
+  // Hero stick figure sitting patiently holding ticket in pocket/hand
+  var heroX = 260, heroY = 910;
+  s += stickFigure(heroX, heroY, WHITE, 'sit', 1);
+  s += heroTicket(heroX - 45, heroY - 10, 0.75, u); // ticket tucked in hand/pocket
+
+  // Giant Clock Icon counting down / spinning
+  var clockX = 780, clockY = 550, clockR = 160;
+  s += ring(clockX, clockY, clockR, WHITE, 8, 0.85);
+  s += dot(clockX, clockY, 8, WHITE, 0.9);
+  // clock hands spinning based on u
+  var handAngle = u * Math.PI * 4;
+  s += line(clockX, clockY, clockX + Math.sin(handAngle) * 90, clockY - Math.cos(handAngle) * 90, AMBER, 8, 0.95);
+  s += line(clockX, clockY, clockX + Math.cos(handAngle * 0.5) * 60, clockY + Math.sin(handAngle * 0.5) * 60, WHITE, 6, 0.8);
+
+  // Closed door indicator label (clock ticks ring)
+  for (var c = 0; c < 12; c++) {
+    var ang = c * (Math.PI / 6);
+    s += dot(clockX + Math.sin(ang) * (clockR - 20), clockY - Math.cos(ang) * (clockR - 20), 4, BLUE, 0.8);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH (Naive) — Jagged coral red bottleneck crowd */
+function scene3(u) {
+  var s = '';
+  var shake = Math.sin(u * 35) * 4 * (1 - u * 0.5);
+  s += '<g ' + camera(1.0, shake, 0) + '>';
+
+  // Blocked doorway rendered in jagged coral lines
+  var doorX = CX, doorY = CY - 50;
+  s += rrectStroke(doorX, doorY, 400, 900, 24, CORAL, 10, 0.85);
+  // Jagged warning energy spikes around doorway
+  for (var k = 0; k < 10; k++) {
+    var spikeY = doorY - 450 + k * 100;
+    s += pathTag("M " + (doorX - 220) + " " + spikeY + " L " + (doorX - 250) + " " + (spikeY + 30) + " L " + (doorX - 220) + " " + (spikeY + 60), CORAL, 6, 0.7);
+    s += pathTag("M " + (doorX + 220) + " " + spikeY + " L " + (doorX + 250) + " " + (spikeY + 30) + " L " + (doorX + 220) + " " + (spikeY + 60), CORAL, 6, 0.7);
+  }
+
+  // Aggressive coral red cluster of stick figures piled up
+  for (var i = 0; i < 22; i++) {
+    var rx = CX - 180 + (rnd(i) * 360);
+    var ry = BOT - 200 - (rnd(i + 15) * 700);
+    var scaleC = 0.8 + rnd(i + 30) * 0.3;
+    s += stickFigure(rx, ry, CORAL, 'upright', 0.9);
+    // Bumping motion arcs
+    if (i % 3 === 0) {
+      s += ring(rx + (i % 2 === 0 ? 20 : -20), ry - 30, 18, CORAL, 4, 0.5);
+    }
+  }
+
+  // Hero stuck in the middle holding amber ticket defensively
+  s += stickFigure(CX, BOT - 320, WHITE, 'upright', 1);
+  s += heroTicket(CX, BOT - 430, 0.9, u);
+  s += ring(CX, BOT - 360, 70, AMBER, 4, 0.6);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND (Mechanism) — Signal blue conveyor stream of dots through galleries */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Architectural capacity rooms in clean blue outlines
+  s += rrectStroke(CX, CY, 920, 1400, 32, BLUE, 6, 0.45);
+  // Room dividers
+  s += line(CX - 460, CY - 200, CX + 460, CY - 200, BLUE, 6, 0.35);
+  s += line(CX, CY - 200, CX, CY + 700, BLUE, 6, 0.35);
+
+  // Gallery artwork frames on walls (clean rectangles)
+  s += rrectStroke(CX - 230, CY - 500, 260, 160, 8, WHITE, 4, 0.5);
+  s += rrectStroke(CX + 230, CY - 500, 260, 160, 8, WHITE, 4, 0.5);
+  s += rrectStroke(CX - 230, CY + 300, 200, 140, 8, WHITE, 4, 0.5);
+  s += rrectStroke(CX + 230, CY + 300, 200, 140, 8, WHITE, 4, 0.5);
+
+  // Smooth signal blue conveyor stream of evenly spaced visitor dots moving through galleries
+  var numDots = 18;
+  for (var i = 0; i < numDots; i++) {
+    var prog = (u * 1.5 + (i / numDots)) % 1;
+    // serpentine path through rooms
+    var px, py;
+    if (prog < 0.25) {
+      px = lerp(CX - 350, CX - 350, prog * 4);
+      py = lerp(BOT - 250, CY - 350, prog * 4);
+    } else if (prog < 0.5) {
+      px = lerp(CX - 350, CX + 350, (prog - 0.25) * 4);
+      py = lerp(CY - 350, CY - 350, (prog - 0.25) * 4);
+    } else if (prog < 0.75) {
+      px = lerp(CX + 350, CX + 350, (prog - 0.5) * 4);
+      py = lerp(CY - 350, CY + 500, (prog - 0.5) * 4);
+    } else {
+      px = lerp(CX + 350, CX - 350, (prog - 0.75) * 4);
+      py = lerp(CY + 500, CY + 500, (prog - 0.75) * 4);
+    }
+    s += dot(px, py, 16, BLUE, 0.9);
+    s += ring(px, py, 26, BLUE, 3, 0.4);
+  }
+
+  // Hero entering smoothly with amber ticket leading the stream
+  var heroProg = (u * 1.5) % 1;
+  var hx = lerp(CX - 350, CX - 200, heroProg * 2);
+  var hy = lerp(BOT - 250, CY - 350, heroProg * 2);
+  s += stickFigure(hx, hy, WHITE, 'walk', 1);
+  s += heroTicket(hx + 35, hy - 40, 0.7, u);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE (Cost) — Simulation showing pile-up blocking paintings */
+function scene5(u) {
+  var s = '';
+  var shake = Math.sin(u * 55) * 6;
+  s += '<g ' + camera(1.0, shake, 0) + '>';
+
+  // Gallery framework overwhelmed by coral gridlock
+  s += rrectStroke(CX, CY, 920, 1400, 32, CORAL, 8, 0.7);
+
+  // Artwork frames covered in red warning X's and overlapping lines
+  s += rrectStroke(CX - 230, CY - 500, 260, 160, 8, CORAL, 6, 0.9);
+  s += line(CX - 360, CY - 580, CX - 100, CY - 420, CORAL, 6, 0.9);
+  s += line(CX - 360, CY - 420, CX - 100, CY - 580, CORAL, 6, 0.9);
+
+  s += rrectStroke(CX + 230, CY - 500, 260, 160, 8, CORAL, 6, 0.9);
+  s += line(CX + 100, CY - 580, CX + 360, CY - 420, CORAL, 6, 0.9);
+  s += line(CX + 100, CY - 420, CX + 360, CY - 580, CORAL, 6, 0.9);
+
+  // Massive gridlock pile-up of stick figures flooding every inch
+  for (var i = 0; i < 45; i++) {
+    var fx = CX - 400 + rnd(i) * 800;
+    var fy = CY - 600 + rnd(i + 22) * 1200;
+    s += stickFigure(fx, fy, CORAL, 'upright', 0.85);
+    // overlap collision sparks
+    if (i % 4 === 0) {
+      s += ring(fx, fy, 35, CORAL, 4, 0.6);
+    }
+  }
+
+  // Hero trapped in center holding amber ticket aloft amidst the red chaos
+  s += stickFigure(CX, CY + 100, WHITE, 'upright', 1);
+  s += heroTicket(CX, CY - 10, 1.1, u);
+  s += ring(CX, CY + 50, 90, AMBER, 6, 0.85);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE — Open door, peaceful blue gallery & calm flow */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.02, smooth(u * 0.5));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+
+  // Peaceful museum interior wide shot, clean blue outlines
+  s += rrectStroke(CX, CY, 920, 1400, 32, BLUE, 6, 0.65);
+  s += rrectStroke(CX - 230, CY - 500, 260, 160, 8, WHITE, 6, 0.85);
+  s += rrectStroke(CX + 230, CY - 500, 260, 160, 8, WHITE, 6, 0.85);
+
+  // Open doorway at bottom leading out or welcoming in
+  s += rrectStroke(CX, BOT - 150, 260, 300, 16, BLUE, 6, 0.8);
+  // Soft glowing blue floor light welcoming visitors
+  s += rrect(CX, BOT - 100, 200, 120, 16, BLUE, 0.25);
+
+  // Peaceful orderly stream of blue visitor dots circulating gracefully
+  for (var i = 0; i < 8; i++) {
+    var ang = (u * Math.PI * 2) + (i * (Math.PI / 4));
+    var px = CX + Math.sin(ang) * 280;
+    var py = CY + 150 + Math.cos(ang) * 200;
+    s += dot(px, py, 14, BLUE, 0.9);
+  }
+
+  // Hero stick figure inside peacefully viewing art
+  var heroX = CX - 80, heroY = CY - 200;
+  s += stickFigure(heroX, heroY, WHITE, 'reach', 1);
+
+  // Transformed Hero Ticket now glowing softly as a completed symbol of harmony on the wall/stand
+  s += heroTicket(CX + 120, CY - 200, 1.0, u, 0.95);
+  s += ring(CX + 120, CY - 200, 55, AMBER, 4, 0.8);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

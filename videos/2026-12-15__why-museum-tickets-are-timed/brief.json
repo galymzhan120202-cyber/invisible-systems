@@ -1,0 +1,15 @@
+{
+  "id": "why-museum-tickets-are-timed",
+  "slug": "2026-12-15__why-museum-tickets-are-timed",
+  "title_working": "Why Museum Tickets Have Entry Times",
+  "system": "timed entry and crowd management",
+  "cluster": "queues-and-waiting",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-15T01:25:56+00:00",
+  "produced_at": "2026-12-15T01:27:50+00:00",
+  "verify": "PASS",
+  "takeaway": "Timed entry turns a crushing crowd bottleneck into a steady, flowing stream by matching arrival rates directly to exhibition capacity.",
+  "animation_source": "llm"
+}

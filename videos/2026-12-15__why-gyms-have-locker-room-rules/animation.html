@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Gyms Have Strict Locker Room Rules</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #0b0b0b; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #0b0b0b; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#0b0b0b"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+var LX = 372, RX = 708;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#3399ff";              // signal blue -> structural rules
+var AMBER = "#ffaa33";              // warm amber  -> viewer / personal desire
+var CORAL = "#ff4d4d";              // coral red   -> social friction / warning
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Hero element: stick figure carrying a gym bag */
+function figureWithBag(x, y, col, bagOffsetX, lookingBack, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // Head
+  g += dot(x, y - 110, 22, col, 1);
+  // Body torso
+  g += line(x, y - 88, x, y - 10, col, 10);
+  // Legs
+  g += line(x, y - 10, x - 24, y + 60, col, 9);
+  g += line(x, y - 10, x + 24, y + 60, col, 9);
+  // Arms: one arm holding a gym bag down by the side
+  var bagX = x + (bagOffsetX != null ? bagOffsetX : 45);
+  var bagY = y + 10;
+  g += line(x, y - 65, bagX, bagY, col, 8); // arm to bag
+  g += line(x, y - 65, x - 35, y - 20, col, 8); // other arm
+  if (lookingBack) {
+    g += line(x - 35, y - 20, x - 55, y - 35, col, 8);
+  }
+  // Gym bag (persistent hero element across scenes)
+  g += rrect(bagX, bagY + 15, 60, 36, 12, col, 1);
+  g += line(bagX - 20, bagY - 3, bagX + 20, bagY - 3, col, 6); // handle strap
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.05, 1.0, smooth(u * 0.8));
+  var driftX = lerp(-60, 0, smooth(u));
+  s += '<g ' + camera(scale, driftX, 0) + '>';
+  
+  // Locker room bench & backdrop structure
+  s += rrect(CX, BOT - 200, 800, 240, 30, WHITE, 0.08);
+  s += line(CX - 400, BOT - 300, CX + 400, BOT - 300, WHITE, 4, 0.2);
+  
+  // Background subtle grid lines
+  for (var i = 0; i < 5; i++) {
+    s += line(180 + i * 180, TOP + 100, 180 + i * 180, BOT - 300, WHITE, 2, 0.05);
+  }
+  
+  // Privacy searching scan arc (amber)
+  var scanAngle = Math.sin(u * Math.PI * 3) * 120;
+  s += '<path d="M ' + (CX - 150) + ' ' + (CY - 100) + ' L ' + (CX - 250 + scanAngle) + ' ' + (CY + 200) + '" stroke="' + AMBER + '" stroke-width="3" stroke-dasharray="8 8" opacity="0.4"/>';
+
+  var figX = CX - 120 + u * 40;
+  var figY = 1100 + Math.sin(u * Math.PI * 2) * 6;
+  s += figureWithBag(figX, figY, AMBER, 45, false, 1);
+
+  // Focus ring highlighting our hero
+  s += ring(figX, figY - 50, 110, AMBER, 3, 0.4 + 0.3 * Math.sin(u * Math.PI * 4));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  var panX = lerp(0, -320, smooth(u));
+  s += '<g ' + camera(1.0, panX, 0) + '>';
+
+  // Threshold doorway divider line
+  s += line(CX, TOP, CX, BOT, WHITE, 8, 0.8);
+  s += rrect(CX, TOP + 100, 160, 80, 20, WHITE, 0.15);
+
+  // Crowded room background stick figures with coral friction flashes
+  for (var i = 0; i < 7; i++) {
+    var fx = CX + 180 + (i % 3) * 160 + (i * 35) % 90;
+    var fy = 700 + Math.floor(i / 3) * 350 + (i * 55) % 120;
+    s += figureWithBag(fx, fy, WHITE, 40, false, 0.7);
+    
+    // Coral warning flash when stepped near
+    var flash = pulse(u, 0.2 + i * 0.1, 0.15);
+    if (flash > 0) {
+      s += ring(fx, fy - 50, 70, CORAL, 6, flash * 0.9);
+      s += line(fx - 30, fy - 120, fx + 30, fy - 120, CORAL, 4, flash); // awkward glance indicator
+    }
+  }
+
+  // Hero figure crossing threshold
+  var heroX = lerp(CX - 200, CX + 220, smooth(u));
+  var heroY = 1050 + Math.sin(u * Math.PI * 6) * 8;
+  s += figureWithBag(heroX, heroY, AMBER, 45, true, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.15, -120, -50) + '>';
+
+  // Messy web of overlapping coral sightlines
+  var nodes = [
+    {x: 350, y: 700}, {x: 650, y: 650}, {x: 820, y: 950},
+    {x: 420, y: 1100}, {x: 700, y: 1300}, {x: 520, y: 1500}
+  ];
+
+  for (var i = 0; i < nodes.length; i++) {
+    for (var j = i + 1; j < nodes.length; j++) {
+      var intensity = 0.15 + 0.15 * Math.sin(u * Math.PI * 4 + i);
+      s += line(nodes[i].x, nodes[i].y - 50, nodes[j].x, nodes[j].y - 50, CORAL, 2, intensity);
+    }
+  }
+
+  for (var k = 0; k < nodes.length; k++) {
+    s += figureWithBag(nodes[k].x, nodes[k].y, WHITE, 35, false, 0.5);
+  }
+
+  // Wandering path of the hero figure
+  var wanderX = CX + Math.sin(u * Math.PI * 4) * 180;
+  var wanderY = CY + Math.cos(u * Math.PI * 3) * 140;
+  s += pathTag("M " + CX + " " + CY + " Q " + (CX + 200) + " " + (CY - 200) + " " + wanderX + " " + wanderY, AMBER, 4, 0.6);
+
+  s += figureWithBag(wanderX, wanderY, AMBER, 45, true, 1);
+  s += ring(wanderX, wanderY - 50, 85, CORAL, 4, 0.8 * Math.abs(Math.sin(u * Math.PI * 6)));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Drop animation of signal-blue grid lines from above
+  var dropProg = smooth(ramp(u, 0.0, 0.4));
+  var gridTop = lerp(-600, TOP + 100, dropProg);
+  var gridH = BOT - 300 - (TOP + 100);
+
+  // Draw clean, non-overlapping geometric corridors in signal blue
+  for (var c = 0; c < 4; c++) {
+    var gx = 220 + c * 210;
+    s += rrect(gx, gridTop + gridH / 2, 180, gridH * dropProg, 20, BLUE, 0.12);
+    s += rrectStroke(gx, gridTop + gridH / 2, 180, gridH * dropProg, 20, BLUE, 4, 0.8);
+  }
+
+  // Figures snapping into alignment inside the grid
+  var snap = smooth(ramp(u, 0.4, 0.8));
+  for (var r = 0; r < 3; r++) {
+    for (var col = 0; col < 4; col++) {
+      var targetX = 220 + col * 210;
+      var targetY = 550 + r * 420;
+      var startX = targetX + (rnd(r * 4 + col) - 0.5) * 300;
+      var startY = targetY + (rnd(r + col) - 0.5) * 200;
+      var curX = lerp(startX, targetX, snap);
+      var curY = lerp(startY, targetY, snap);
+      
+      var isHero = (col === 1 && r === 1);
+      var figCol = isHero ? AMBER : WHITE;
+      s += figureWithBag(curX, curY, figCol, 40, false, isHero ? 1 : 0.75);
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.12, 0, 50) + '>';
+
+  // Grid cells contracting slightly to show personal space trade-off
+  var contract = smooth(ramp(u, 0.1, 0.6)) * 25;
+  var cellW = 180 - contract;
+  var cellH = 1200 - contract * 2;
+
+  // Blue cell borders
+  s += rrectStroke(CX, CY + 50, cellW, cellH, 25, BLUE, 5, 0.9);
+  s += rrect(CX, CY + 50, cellW, cellH, 25, BLUE, 0.2);
+
+  // Transparent coral barriers pressing inward
+  var press = smooth(ramp(u, 0.3, 0.8)) * 40;
+  s += rrectStroke(CX, CY + 50, cellW + 60 - press, cellH + 60 - press, 15, CORAL, 3, 0.6);
+
+  // Centered confined hero figure inside grid cell
+  s += figureWithBag(CX, CY + 50, AMBER, 45, false, 1);
+
+  // Subtle restriction pulse rings
+  s += ring(CX, CY, 180 + Math.sin(u * Math.PI * 4) * 15, CORAL, 2, 0.4);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  var pullBack = lerp(1.12, 1.0, smooth(u));
+  var pullY = lerp(50, 0, smooth(u));
+  s += '<g ' + camera(pullBack, 0, pullY) + '>';
+
+  // Open exit path and glowing exit door at top
+  var doorY = TOP + 120;
+  s += rrect(CX, doorY, 220, 100, 25, BLUE, 0.3);
+  s += rrectStroke(CX, doorY, 220, 100, 25, BLUE, 6, 0.9);
+  s += ring(CX, doorY, 60 + Math.sin(u * Math.PI * 5) * 15, BLUE, 3, 0.6);
+
+  // Orderly grid lines fading out smoothly into clean floor
+  for (var c = 0; c < 4; c++) {
+    var gx = 220 + c * 210;
+    s += rrectStroke(gx, 1050, 180, 1100, 20, BLUE, 3, lerp(0.8, 0.2, u));
+  }
+
+  // Hero figure walking calmly toward the exit door
+  var walkY = lerp(1100, doorY + 40, smooth(u));
+  var bob = Math.sin(u * Math.PI * 8) * 5;
+  s += figureWithBag(CX, walkY + bob, AMBER, 45, false, 1);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

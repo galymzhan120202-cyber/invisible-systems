@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You tap a sleek icon on your glass screen, expecting instant magic, and you just want your favorite app to open right now.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "Suddenly, a tiny warning icon blocks your path because your Wi-Fi dropped, leaving your phone completely blind and disconnected.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You might assume the app itself is hiding all its features deep inside your device, just waiting for a signal to wake up.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "The real engine lives miles away in a massive server tower holding all the heavy lifting, data, and complex rules.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "That split design keeps your phone light and battery cool, but means every single tap requires a round trip across the globe.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Next time the signal dies, you won't blame the phone; you'll picture the giant server waiting for the bridge to reconnect.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]
