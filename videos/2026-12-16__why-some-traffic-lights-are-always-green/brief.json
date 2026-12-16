@@ -1,0 +1,15 @@
+{
+  "id": "why-some-traffic-lights-are-always-green",
+  "slug": "2026-12-16__why-some-traffic-lights-are-always-green",
+  "title_working": "Why Some Traffic Lights Seem Always Green",
+  "system": "traffic signal prioritization and sensor loops",
+  "cluster": "traffic-and-crowds",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-16T02:14:54+00:00",
+  "produced_at": "2026-12-16T02:16:57+00:00",
+  "verify": "PASS",
+  "takeaway": "Traffic lights don't run on fixed clocks; buried wire loops detect your car's metal mass and grant green waves.",
+  "animation_source": "llm"
+}

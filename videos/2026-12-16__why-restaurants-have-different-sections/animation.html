@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Restaurants Have Different Seating Areas</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#4C86F0";  // zoning mechanism
+var AMBER = "#F2A93B";  // diner desire/comfort
+var CORAL = "#FF5B5B";  // naive assumption
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- primitive builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* ---------- Hero Stick Figure with Menu ---------- */
+/* 
+  Hero stick figure holding a menu.
+  x, y: center of torso
+  isSeated: boolean (if true, legs bent/seated)
+  facingRight: boolean
+  menuLift: 0 to 1 (menu angle/lift)
+*/
+function heroFigure(x, y, isSeated, facingRight, menuLift, col, op) {
+  op = (op == null ? 1 : op);
+  var dir = facingRight ? 1 : -1;
+  var g = '<g opacity="' + op + '">';
+  
+  // Head
+  g += dot(x, y - 65, 20, col);
+  
+  if (!isSeated) {
+    // Standing walking pose
+    // Body torso
+    g += line(x, y - 45, x, y + 25, col, 8);
+    // Legs
+    g += line(x, y + 25, x - 18 * dir, y + 110, col, 8);
+    g += line(x, y + 25, x + 22 * dir, y + 105, col, 8);
+    // Arms holding menu in front
+    var mOff = menuLift * 10;
+    g += line(x, y - 25, x + 35 * dir, y - 10 - mOff, col, 8);
+    // Menu board (rectangle held by hands)
+    g += rrect(x + 35 * dir, y - 25 - mOff, 32, 48, 4, AMBER, 0.95);
+  } else {
+    // Seated pose (at booth)
+    // Torso upright
+    g += line(x, y - 35, x, y + 30, col, 8);
+    // Thighs sitting horizontally
+    g += line(x, y + 30, x - 35 * dir, y + 30, col, 8);
+    // Shins going down
+    g += line(x - 35 * dir, y + 30, x - 35 * dir, y + 95, col, 8);
+    // Arms resting on table / holding menu
+    g += line(x, y - 15, x + 30 * dir, y + 10, col, 8);
+    // Menu on table / in hand
+    g += rrect(x + 40 * dir, y + 15, 36, 50, 6, AMBER, 0.95);
+  }
+  
+  g += '</g>';
+  return g;
+}
+
+/* Minimalist Restaurant Outline (persistent architectural hero element) */
+function restaurantShell(frontGlowAlpha, rearGlowAlpha) {
+  var s = '';
+  // Outer walls
+  s += rrectStroke(CX, (TOP + BOT) / 2, 880, BOT - TOP - 40, 32, WHITE, 6, 0.35);
+  
+  // Front Window Section (Top band: y = 200 to 700)
+  s += rrect(CX, 460, 800, 440, 24, AMBER, frontGlowAlpha);
+  s += rrectStroke(CX, 460, 800, 440, 24, WHITE, 4, 0.5);
+  // Front tables (empty glowing windows)
+  s += rrect(CX - 240, 460, 220, 260, 16, WHITE, 0.1);
+  s += rrect(CX + 240, 460, 220, 260, 16, WHITE, 0.1);
+
+  // Rear Booths Section (Bottom band: y = 1100 to 1650)
+  s += rrect(CX, 1400, 800, 500, 24, BLUE, rearGlowAlpha);
+  s += rrectStroke(CX, 1400, 800, 500, 24, WHITE, 4, 0.5);
+  
+  // Dividing corridor / aisle line
+  s += line(CX, 720, CX, 1120, WHITE, 3, 0.2);
+
+  return s;
+}
+
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): 1 YOU + 2 NEED */
+function scene1(u) {
+  var s = '';
+  var camX = lerp(-120, 0, smooth(u * 0.9));
+  s += '<g ' + camera(1.02, camX, 0) + '>';
+  s += restaurantShell(0.08, 0.15);
+
+  // Walking hero figure moving from front entrance down to rear booth
+  var walkProgress = smooth(ramp(u, 0.1, 0.8));
+  var figX = lerp(CX - 280, CX - 220, walkProgress);
+  var figY = lerp(520, 1380, walkProgress);
+  var isSeated = walkProgress > 0.92;
+  
+  // Empty front tables detail
+  s += rrectStroke(CX - 240, 460, 180, 200, 12, WHITE, 3, 0.4);
+  s += rrectStroke(CX + 240, 460, 180, 200, 12, WHITE, 3, 0.4);
+  
+  // Host guide path (faint glowing trail)
+  if (walkProgress < 0.95) {
+    s += pathTag("M " + (CX - 280) + " 520 L " + (CX - 280) + " 1000 Q " + (CX - 280) + " 1380 " + (CX - 220) + " 1380", BLUE, 4, 0.4);
+  }
+
+  s += heroFigure(figX, figY, isSeated, true, 0.5, WHITE, 1.0);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): 3 GO */
+function scene2(u) {
+  var s = '';
+  // Camera tilts upward to reveal vacant front seating area
+  var tiltY = lerp(0, -320, smooth(ramp(u, 0.15, 0.75)));
+  var camScale = lerp(1.0, 1.08, smooth(ramp(u, 0.15, 0.75)));
+  
+  s += '<g ' + camera(camScale, 0, tiltY) + '>';
+  s += restaurantShell(0.22, 0.10);
+
+  // Front window tables glowing brightly with warm amber
+  s += rrect(CX - 240, 460, 200, 220, 16, AMBER, 0.35 + Math.sin(u * Math.PI * 4) * 0.08);
+  s += rrect(CX + 240, 460, 200, 220, 16, AMBER, 0.35 + Math.sin(u * Math.PI * 4 + 1) * 0.08);
+  s += rrectStroke(CX - 240, 460, 200, 220, 16, AMBER, 4, 0.9);
+  s += rrectStroke(CX + 240, 460, 200, 220, 16, AMBER, 4, 0.9);
+
+  // Hero figure seated securely in the rear booth (bottom-left)
+  s += heroFigure(CX - 220, 1380, true, true, 0.2, WHITE, 1.0);
+  
+  // Wondering thought pulses / question ripples near hero
+  var pulseR = (u * 60) % 120;
+  var pulseOp = clamp(1 - (pulseR / 120), 0, 1);
+  s += ring(CX - 220, 1310, pulseR, AMBER, 2, pulseOp * 0.6);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): 4 SEARCH */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, -200) + '>';
+  s += restaurantShell(0.15, 0.15);
+
+  // Hero figure seated in rear
+  s += heroFigure(CX - 220, 1380, true, true, 0.0, WHITE, 0.9);
+
+  // Broom icon at the front (naive cleaning assumption symbol)
+  var broomX = CX, broomY = 460;
+  s += rrect(broomX, broomY - 40, 12, 120, 6, WHITE, 0.8); // handle
+  s += rrect(broomX, broomY + 30, 70, 18, 6, WHITE, 0.8);  // bristle base
+
+  // Coral red question mark hovering over broom
+  var qAlpha = 1.0;
+  var shatterT = ramp(u, 0.6, 0.95);
+  
+  if (shatterT < 1) {
+    // Pulsing Question mark
+    var scaleQ = 1 + Math.sin(u * Math.PI * 6) * 0.08;
+    s += '<g transform="translate(' + broomX + ' ' + (broomY - 110) + ') scale(' + scaleQ + ')">';
+    s += pathTag("M -30 -40 C -30 -80, 30 -80, 30 -40 C 30 -10, 0 -10, 0 20", CORAL, 16, qAlpha);
+    s += dot(0, 50, 10, CORAL, qAlpha);
+    s += '</g>';
+  }
+
+  // Shatter particle burst into fine lines
+  if (shatterT > 0) {
+    var pCount = 16;
+    for (var i = 0; i < pCount; i++) {
+      var angle = (i / pCount) * Math.PI * 2;
+      var dist = shatterT * 180 + rnd(i) * 60;
+      var px = broomX + Math.cos(angle) * dist;
+      var py = (broomY - 100) + Math.sin(angle) * dist;
+      s += line(px, py, px + Math.cos(angle) * 30, py + Math.sin(angle) * 30, CORAL, 4, 1 - shatterT);
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): 5 FIND */
+function scene4(u) {
+  var s = '';
+  // Camera zooms out to show complete zoning grid
+  var zoom = lerp(0.85, 1.0, smooth(ramp(u, 0.1, 0.6)));
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+  
+  // Zoning floor plan with signal blue highlights
+  s += rrect(CX, 460, 840, 460, 24, BLUE, 0.25);
+  s += rrect(CX, 1400, 840, 520, 24, BLUE, 0.15);
+  s += restaurantShell(0.2, 0.2);
+
+  // Connecting pathways (blue pulsing data lines)
+  var dashOff = (u * -120) % 60;
+  s += '<line x1="' + CX + '" y1="700" x2="' + CX + '" y2="1140" stroke="' + BLUE + '" stroke-width="8" stroke-dasharray="20 15" stroke-dashoffset="' + dashOff + '" opacity="0.8"/>';
+
+  // Turnover rate speed indicators (arrows / vectors)
+  for (var k = 0; k < 3; k++) {
+    var ay = 320 + k * 100;
+    s += pathTag("M " + (CX - 300) + " " + ay + " L " + (CX - 260) + " " + (ay - 15) + " L " + (CX - 260) + " " + (ay + 15) + " Z", AMBER, 3, 0.7);
+  }
+
+  // Hero seated in rear
+  s += heroFigure(CX - 220, 1380, true, true, 0.1, WHITE, 1.0);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): 6 TAKE */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += rrect(CX, 460, 840, 460, 24, BLUE, 0.25);
+  s += rrect(CX, 1400, 840, 520, 24, BLUE, 0.15);
+  s += restaurantShell(0.2, 0.2);
+
+  // Quick diners / solo visitors at front window bar
+  var flash = Math.sin(u * Math.PI * 8) > 0 ? 0.9 : 0.4;
+  s += heroFigure(CX - 240, 480, true, false, 0.0, AMBER, flash);
+  s += heroFigure(CX + 240, 480, true, true, 0.0, AMBER, flash);
+
+  // Large groups occupy the rear booths (multiple stick figures)
+  s += heroFigure(CX - 220, 1380, true, true, 0.2, WHITE, 1.0); // hero
+  s += heroFigure(CX - 120, 1380, true, false, 0.0, WHITE, 0.9); // companion 1
+  s += heroFigure(CX - 170, 1480, true, true, 0.0, WHITE, 0.9);  // companion 2
+
+  // Zone indicator badges pulsing
+  s += ring(CX - 240, 480, 55, AMBER, 3, 0.7);
+  s += ring(CX - 170, 1430, 80, BLUE, 3, 0.6);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCene 6 (50-60s): 7 RETURN + 8 CHANGE */
+function scene6(u) {
+  var s = '';
+  // Camera zooms smoothly back into seated figure's perspective
+  var zoom = lerp(1.0, 1.25, smooth(ramp(u, 0.2, 0.85)));
+  var targetY = lerp(0, 440, smooth(ramp(u, 0.2, 0.85)));
+  var targetX = lerp(0, 220, smooth(ramp(u, 0.2, 0.85)));
+
+  s += '<g ' + camera(zoom, targetX, targetY) + '>';
+  
+  // Fading blueprint overlay map on ceiling/restaurant
+  var bpAlpha = smooth(ramp(u, 0.1, 0.5)) * 0.45;
+  s += '<g opacity="' + bpAlpha + '">';
+  s += '<rect x="140" y="220" width="800" height="1480" fill="none" stroke="' + BLUE + '" stroke-width="2" stroke-dasharray="10 10"/>';
+  // Grid lines of blueprint
+  for (var gx = 240; gx < 940; gx += 100) {
+    s += line(gx, 220, gx, 1700, BLUE, 1, 0.3);
+  }
+  for (var gy = 320; gy < 1600; gy += 100) {
+    s += line(140, gy, 940, gy, BLUE, 1, 0.3);
+  }
+  s += '</g>';
+
+  s += restaurantShell(0.12, 0.25);
+
+  // Hero figure seated looking upward / calm with blueprint understanding
+  s += heroFigure(CX - 220, 1380, true, true, 0.4, WHITE, 1.0);
+  
+  // Final subtle insight glow ring around hero
+  var revealRing = smooth(ramp(u, 0.4, 0.8));
+  if (revealRing > 0) {
+    s += ring(CX - 220, 1380, 90 * revealRing, BLUE, 4, 1 - revealRing);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

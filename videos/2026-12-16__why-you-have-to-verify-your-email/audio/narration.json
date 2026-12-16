@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You type a brand new username and a password into a glowing box, expecting to jump right into the app.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "Instead, the gates slam shut, and a cold sign demands you march off to your inbox to click a mysterious link.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You wonder why this annoying detour exists, thinking it is just corporate red tape slowing down your day.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "Then you see the hidden machinery: automated scripts can spin up a million fake accounts per second from a single server.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "Requiring a live mailbox forces every single bot operator to rent or manage millions of real email addresses to proceed.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "The gatekeeper lets you pass, proving ownership of your digital turf so the bots are left outside in the cold.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

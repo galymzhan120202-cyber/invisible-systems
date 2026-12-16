@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why You Must Verify Your Email</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> system / verification link
+var AMBER = "#F2A93B";              // warm amber  -> user / desire / key icon
+var CORAL = "#FF5B5B";              // coral red   -> bot flood / barrier friction
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape helpers ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Stick-figure user helper */
+function stickman(x, y, col, op, pose) {
+  op = (op == null ? 1 : op);
+  pose = pose || 'type'; // 'type', 'scratch', 'stand', 'triumphant'
+  var g = '<g opacity="' + op + '">';
+  // head
+  g += dot(x, y - 80, 22, col);
+  // body
+  g += line(x, y - 58, x, y + 30, col, 8);
+  // legs
+  if (pose === 'triumphant') {
+    g += line(x, y + 30, x - 35, y + 130, col, 8);
+    g += line(x, y + 30, x + 35, y + 130, col, 8);
+  } else {
+    g += line(x, y + 30, x - 22, y + 130, col, 8);
+    g += line(x, y + 30, x + 22, y + 130, col, 8);
+  }
+  // arms
+  if (pose === 'type') {
+    g += line(x, y - 25, x - 35, y, col, 8);
+    g += line(x, y - 25, x + 35, y, col, 8);
+  } else if (pose === 'scratch') {
+    g += line(x, y - 25, x - 38, y - 95, col, 8); // scratching head
+    g += line(x, y - 25, x + 30, y + 10, col, 8);
+  } else if (pose === 'triumphant') {
+    g += line(x, y - 35, x - 50, y - 90, col, 8); // hands up
+    g += line(x, y - 35, x + 50, y - 90, col, 8);
+  } else {
+    // standard stand
+    g += line(x, y - 25, x - 32, y + 20, col, 8);
+    g += line(x, y - 25, x + 32, y + 20, col, 8);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* Persistent Hero Morphing Element: Key Icon -> Inbox Envelope -> Shield Gate */
+function heroIcon(state, x, y, scale, op) {
+  scale = scale || 1;
+  op = (op == null ? 1 : op);
+  var g = '<g transform="translate(' + x + ' ' + y + ') scale(' + scale + ')" opacity="' + op + '">';
+  if (state === 'key') {
+    // Glowing Key Icon
+    g += ring(0, -20, 36, AMBER, 8, 1);
+    g += line(0, 16, 0, 90, AMBER, 8);
+    g += line(0, 60, 30, 60, AMBER, 8);
+    g += line(0, 85, 22, 85, AMBER, 8);
+  } else if (state === 'envelope') {
+    // Mail Envelope
+    g += rrect(0, 10, 120, 80, 16, BLUE, 0.9);
+    g += rrectStroke(0, 10, 120, 80, 16, WHITE, 4, 1);
+    g += pathTag("M -50 -20 L 0 30 L 50 -20", WHITE, 6, 1);
+  } else if (state === 'shield') {
+    // Locked Gate Shield
+    g += '<path d="M 0 -60 L 50 -35 L 50 30 C 50 70 20 100 0 110 C -20 100 -50 70 -50 30 L -50 -35 Z" fill="' + BLUE + '" opacity="0.85"/>';
+    g += '<path d="M 0 -60 L 50 -35 L 50 30 C 50 70 20 100 0 110 C -20 100 -50 70 -50 30 L -50 -35 Z" fill="none" stroke="' + WHITE + '" stroke-width="6"/>';
+    // lock shackle & body inside shield
+    g += rrectStroke(0, 15, 40, 36, 8, WHITE, 5, 1);
+    g += pathTag("M -12 15 L -12 2 C -12 -12 12 -12 12 2 L 12 15", WHITE, 5, 1);
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED — stickman types into a glowing amber terminal box */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.08, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+
+  // ambient grid & background structure
+  for (var i = 0; i < 8; i++) {
+    var ly = TOP + i * 220;
+    s += line(120, ly, 960, ly, DIM, 1, 0.15);
+  }
+
+  // terminal box glowing in warm amber
+  var boxW = 640, boxH = 420;
+  var boxX = CX, boxY = CY - 100;
+  s += rrect(boxX, boxY, boxW, boxH, 32, AMBER, 0.12);
+  s += rrectStroke(boxX, boxY, boxW, boxH, 32, AMBER, 6, 0.9);
+
+  // inner input fields
+  s += rrect(boxX, boxY - 80, boxW - 120, 70, 16, '#111', 0.9);
+  s += rrectStroke(boxX, boxY - 80, boxW - 120, 70, 16, DIM, 3, 0.8);
+  s += rrect(boxX, boxY + 30, boxW - 120, 70, 16, '#111', 0.9);
+  s += rrectStroke(boxX, boxY + 30, boxW - 120, 70, 16, DIM, 3, 0.8);
+
+  // typing dots / username indicator
+  var blink = Math.floor(u * 12) % 2 === 0;
+  if (blink && u < 0.8) {
+    s += dot(boxX - 180, boxY - 80, 12, AMBER, 1);
+  }
+  s += dot(boxX - 180, boxY + 30, 10, WHITE, 0.6);
+  s += dot(boxX - 150, boxY + 30, 10, WHITE, 0.6);
+  s += dot(boxX - 120, boxY + 30, 10, WHITE, 0.6);
+
+  // stickman typing at the bottom of the stage
+  s += stickman(CX, CY + 480, WHITE, 1, 'type');
+
+  // Hero Icon morph preview element top center
+  s += heroIcon('key', CX, TOP + 100, 0.9, smooth(ramp(u, 0.0, 0.3)));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO — massive coral-red gate drops down, mail icon prompt */
+function scene2(u) {
+  var s = '';
+  var drop = smooth(ramp(u, 0.0, 0.25));
+  var gateY = lerp(-400, CY - 100, drop);
+  var shake = (drop >= 1 && u < 0.4) ? Math.sin(u * 50) * 6 : 0;
+
+  s += '<g ' + camera(1.0, shake, 0) + '>';
+
+  // background grid lines
+  for (var i = 0; i < 8; i++) {
+    var ly = TOP + i * 220;
+    s += line(120, ly, 960, ly, DIM, 1, 0.15);
+  }
+
+  // massive coral-red barrier gate dropping down (morphing from Scene 1 terminal box)
+  var gW = 720, gH = 480;
+  s += rrect(CX, gateY, gW, gH, 36, CORAL, 0.2);
+  s += rrectStroke(CX, gateY, gW, gH, 36, CORAL, 8, 0.95);
+
+  // barrier warning stripes
+  s += line(CX - 280, gateY - 120, CX - 180, gateY - 20, CORAL, 6, 0.6);
+  s += line(CX - 160, gateY - 120, CX - 60, gateY - 20, CORAL, 6, 0.6);
+  s += line(CX + 60, gateY - 120, CX + 160, gateY - 20, CORAL, 6, 0.6);
+  s += line(CX + 180, gateY - 120, CX + 280, gateY - 20, CORAL, 6, 0.6);
+
+  // Blinking mail icon pointer on gate sign
+  var mailBlink = Math.floor(u * 10) % 2 === 0;
+  if (mailBlink) {
+    s += heroIcon('envelope', CX, gateY + 40, 0.9, 1);
+  }
+
+  // stickman pushed back, looking up at gate
+  s += stickman(CX, CY + 520, WHITE, 1, 'stand');
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH — stickman scratches head, camera tilts up to vast distance */
+function scene3(u) {
+  var s = '';
+  var tiltY = lerp(0, -350, smooth(ramp(u, 0.1, 0.8)));
+  s += '<g ' + camera(1.0, 0, tiltY) + '>';
+
+  // vertical perspective lines showing vast distance
+  for (var y = TOP; y < BOT + 600; y += 180) {
+    s += line(180, y, 180, y + 90, DIM, 2, 0.3);
+    s += line(900, y, 900, y + 90, DIM, 2, 0.3);
+  }
+
+  // barrier gate remaining above
+  var gateY = CY - 100;
+  s += rrect(CX, gateY, 720, 480, 36, CORAL, 0.2);
+  s += rrectStroke(CX, gateY, 720, 480, 36, CORAL, 8, 0.95);
+  s += heroIcon('envelope', CX, gateY + 40, 0.9, 1);
+
+  // distant inbox target way up high
+  s += rrect(CX, TOP + 120, 400, 160, 24, BLUE, 0.3);
+  s += rrectStroke(CX, TOP + 120, 400, 160, 24, BLUE, 4, 0.9);
+  s += heroIcon('envelope', CX, TOP + 120, 0.8, 1);
+
+  // stickman scratching head in confusion (coral friction)
+  s += stickman(CX, CY + 580, WHITE, 1, 'scratch');
+
+  // persistent thought bubble with mail icon from scene 2
+  var pulseScale = 1 + Math.sin(u * Math.PI * 4) * 0.08;
+  s += ring(CX, CY + 380, 50 * pulseScale, WHITE, 3, 0.7);
+  s += heroIcon('envelope', CX, CY + 380, 0.5 * pulseScale, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND — rapid zoom out revealing massive army of bot stickmen flooding servers */
+function scene4(u) {
+  var s = '';
+  var zoom = lerp(1.0, 0.38, smooth(ramp(u, 0.0, 0.4)));
+  var py = lerp(0, 520, smooth(ramp(u, 0.0, 0.4)));
+  s += '<g ' + camera(zoom, 0, py) + '>';
+
+  // server racks background
+  for (var r = 0; r < 5; r++) {
+    var rx = CX + (r - 2) * 280;
+    s += rrect(rx, CY - 200, 220, 900, 20, '#111', 0.9);
+    s += rrectStroke(rx, CY - 200, 220, 900, 20, DIM, 4, 0.5);
+    // flashing server lights
+    for (var l = 0; l < 8; l++) {
+      var col = (r + l) % 3 === 0 ? CORAL : BLUE;
+      s += dot(rx - 70 + (l % 2) * 140, CY - 500 + l * 110, 8, col, 0.8);
+    }
+  }
+
+  // massive army of headless bot stickmen flooding servers in coral red
+  for (var row = 0; row < 5; row++) {
+    for (var col = -3; col <= 3; col++) {
+      var bx = CX + col * 150 + (row % 2) * 30;
+      var by = CY + 300 + row * 140;
+      // headless bot: circle body / shoulders instead of head
+      s += rrect(bx, by - 30, 45, 55, 12, CORAL, 0.85);
+      s += rrectStroke(bx, by - 30, 45, 55, 12, WHITE, 3, 0.9);
+      s += line(bx - 22, by + 10, bx - 35, by + 80, CORAL, 6);
+      s += line(bx + 22, by + 10, bx + 35, by + 80, CORAL, 6);
+    }
+  }
+
+  // Hero scale indicator floating above
+  s += heroIcon('envelope', CX, CY - 750, 1.5, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE — signal-blue mail envelopes drop over bots, choking supply */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(0.38, 0, 520) + '>';
+
+  // server racks
+  for (var r = 0; r < 5; r++) {
+    var rx = CX + (r - 2) * 280;
+    s += rrect(rx, CY - 200, 220, 900, 20, '#111', 0.9);
+    s += rrectStroke(rx, CY - 200, 220, 900, 20, DIM, 4, 0.5);
+    for (var l = 0; l < 8; l++) {
+      s += dot(rx - 70 + (l % 2) * 140, CY - 500 + l * 110, 8, BLUE, 0.8);
+    }
+  }
+
+  // Bot army encased and choked by signal-blue envelopes dropping from above
+  var dropProg = smooth(ramp(u, 0.1, 0.7));
+  for (var row = 0; row < 5; row++) {
+    for (var col = -3; col <= 3; col++) {
+      var bx = CX + col * 150 + (row % 2) * 30;
+      var startY = -400 + row * 80;
+      var targetY = CY + 300 + row * 140;
+      var currentY = lerp(startY, targetY, dropProg);
+
+      // bot
+      s += rrect(bx, targetY - 30, 45, 55, 12, CORAL, 0.4);
+      // dropping blue envelope cage over them
+      s += rrect(bx, currentY, 90, 110, 18, BLUE, 0.85);
+      s += rrectStroke(bx, currentY, 90, 110, 18, WHITE, 4, 0.95);
+      s += pathTag("M " + (bx - 35) + " " + (currentY - 35) + " L " + bx + " " + currentY + " L " + (bx + 35) + " " + (currentY - 35), WHITE, 4, 0.9);
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE — verification link unlocks gate, triumphant stickman passes */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(0.38, 1.0, smooth(ramp(u, 0.0, 0.4)));
+  var py = lerp(520, 0, smooth(ramp(u, 0.0, 0.4)));
+  s += '<g ' + camera(scale, 0, py) + '>';
+
+  // background structural grid returning to normal
+  for (var i = 0; i < 8; i++) {
+    var ly = TOP + i * 220;
+    s += line(120, ly, 960, ly, DIM, 1, 0.2);
+  }
+
+  // Gate swinging wide open (transformed to Signal Blue shield gate)
+  var gateOpen = smooth(ramp(u, 0.5, 0.85));
+  var gateWidth = lerp(720, 200, gateOpen);
+  var gateY = CY - 100;
+
+  // Left & Right swinging door panels of the gate
+  s += rrect(CX - 260 - gateWidth * 0.3, gateY, gateWidth, 480, 36, BLUE, 0.25);
+  s += rrectStroke(CX - 260 - gateWidth * 0.3, gateY, gateWidth, 480, 36, BLUE, 8, 0.95);
+
+  s += rrect(CX + 260 + gateWidth * 0.3, gateY, gateWidth, 480, 36, BLUE, 0.25);
+  s += rrectStroke(CX + 260 + gateWidth * 0.3, gateY, gateWidth, 480, 36, BLUE, 8, 0.95);
+
+  // Hero Shield Gate Icon centered on the open portal
+  s += heroIcon('shield', CX, gateY, 1.4, 1);
+
+  // Triumphant stickman passing through the gate
+  var walkUp = lerp(CY + 600, CY + 120, smooth(ramp(u, 0.3, 0.7)));
+  var pose = (u > 0.7) ? 'triumphant' : 'stand';
+  s += stickman(CX, walkUp, WHITE, 1, pose);
+
+  // Ambient verification link sparkles
+  if (u > 0.4) {
+    var spOp = smooth(ramp(u, 0.4, 0.7));
+    s += ring(CX, gateY - 120, 120 * (1 + (u % 0.3)), BLUE, 4, 1 - (u % 0.3));
+    s += ring(CX, gateY - 120, 200 * (1 + (u % 0.4)), WHITE, 2, 0.8 - (u % 0.4));
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
