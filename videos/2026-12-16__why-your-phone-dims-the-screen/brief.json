@@ -1,0 +1,15 @@
+{
+  "id": "why-your-phone-dims-the-screen",
+  "slug": "2026-12-16__why-your-phone-dims-the-screen",
+  "title_working": "Why Your Phone Screen Gets Dim",
+  "system": "adaptive brightness and battery saving",
+  "cluster": "platforms-and-algorithms",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-16T17:01:24+00:00",
+  "produced_at": "2026-12-16T17:08:29+00:00",
+  "verify": "PASS",
+  "takeaway": "Your phone dims itself not to punish you, but to protect its battery life from thermal runaway by trading your immediate comfort for device survival.",
+  "animation_source": "llm"
+}

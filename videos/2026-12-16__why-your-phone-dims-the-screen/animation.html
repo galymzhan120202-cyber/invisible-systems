@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Your Phone Screen Gets Dim</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> algorithm / sensor
+var AMBER = "#F2A93B";              // warm amber  -> user desire / screen light
+var CORAL = "#FF5B5B";              // coral red   -> heat friction / damage
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* stick figure user helper */
+function stickFigure(x, y, scale, headCol, bodyCol) {
+  scale = scale || 1;
+  var g = '<g>';
+  // head
+  g += dot(x, y - 180 * scale, 30 * scale, headCol);
+  // torso
+  g += line(x, y - 150 * scale, x, y - 30 * scale, bodyCol, 10 * scale);
+  // arms
+  g += line(x - 60 * scale, y - 100 * scale, x + 60 * scale, y - 100 * scale, bodyCol, 8 * scale);
+  // legs
+  g += line(x, y - 30 * scale, x - 40 * scale, y + 80 * scale, bodyCol, 8 * scale);
+  g += line(x, y - 30 * scale, x + 40 * scale, y + 80 * scale, bodyCol, 8 * scale);
+  g += '</g>';
+  return g;
+}
+
+/* persistent hero phone outline that morphs across scenes */
+function heroPhone(x, y, w, h, col, sw, fillCol, fillOp) {
+  return '<rect x="' + (x - w/2) + '" y="' + (y - h/2) + '" width="' + w + '" height="' + h + '" rx="40" fill="' + fillCol + '" fill-opacity="' + fillOp + '" stroke="' + col + '" stroke-width="' + sw + '"/>';
+}
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU / NEED — User squinting at washed out phone in bright sun */
+function scene1(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.3, smooth(u * 0.8));
+  s += '<g ' + camera(zoom, 0, lerp(0, 120, smooth(u))) + '>';
+  
+  // Sun ray at top
+  s += dot(CX, TOP + 100, 80, WHITE, 0.25);
+  s += ring(CX, TOP + 100, 140, WHITE, 3, 0.15);
+  for (var i = 0; i < 8; i++) {
+    var ang = i * Math.PI / 4;
+    s += line(CX + Math.cos(ang)*160, TOP + 100 + Math.sin(ang)*160, CX + Math.cos(ang)*220, TOP + 100 + Math.sin(ang)*220, WHITE, 4, 0.3);
+  }
+
+  // Stick figure user
+  s += stickFigure(CX, CY + 200, 1, WHITE, WHITE);
+  // Squint eyes (dashes)
+  s += line(CX - 12, CY + 15, CX - 4, CY + 18, WHITE, 4);
+  s += line(CX + 4, CY + 18, CX + 12, CY + 15, WHITE, 4);
+
+  // Phone held in hands at chest level
+  var px = CX, py = CY + 80;
+  s += heroPhone(px, py, 160, 280, WHITE, 8, WHITE, 0.1);
+  // washed out faint text lines on phone
+  for (var t = 0; t < 5; t++) {
+    s += line(px - 50, py - 80 + t * 35, px + 30, py - 80 + t * 35, DIM, 6, 0.4);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO — Tapping amber slider, screen floods with bright light */
+function scene2(u) {
+  var s = '';
+  // Transition scale from phone frame into full frame
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Large expanding phone filling canvas
+  var pw = lerp(300, 720, smooth(u));
+  var ph = lerp(500, 1400, smooth(u));
+  s += heroPhone(CX, CY, pw, ph, AMBER, 12, WHITE, lerp(0.15, 0.95, smooth(u)));
+
+  // Bright amber light rays radiating inside
+  if (u > 0.3) {
+    var op = smooth((u - 0.3) / 0.7);
+    s += ring(CX, CY - 200, 120 * op, AMBER, 8, 0.5 * op);
+    s += ring(CX, CY - 200, 200 * op, AMBER, 4, 0.3 * op);
+    
+    // Slider bar
+    var swW = 400;
+    var sliderX = CX - swW/2;
+    var sliderY = CY + 300;
+    s += rrect(CX, sliderY, swW, 20, 10, DIM, 0.5);
+    // Amber fill to max
+    var handleX = sliderX + swW * smooth(u * 1.5);
+    s += '<rect x="' + sliderX + '" y="' + (sliderY - 10) + '" width="' + (handleX - sliderX) + '" height="20" rx="10" fill="' + AMBER + '" opacity="0.9"/>';
+    s += dot(handleX, sliderY, 26, WHITE, 1.0); // handle
+    
+    // Bright readable text lines
+    for (var i = 0; i < 6; i++) {
+      s += line(CX - 220, CY - 400 + i * 80, CX + 180, CY - 400 + i * 80, AMBER, 10, 0.8);
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH — Abrupt dimming with coral red pulse, angry tap */
+function scene3(u) {
+  var s = '';
+  var shake = Math.sin(u * 50) * 8 * pulse(u, 0.2, 0.3);
+  s += '<g ' + camera(1.0, shake, 0) + '>';
+
+  s += heroPhone(CX, CY, 720, 1400, CORAL, 12, CORAL, 0.25);
+
+  // Coral red pulse ring
+  var pulseR = (u * 600) % 600;
+  s += ring(CX, CY, pulseR, CORAL, 8, Math.max(0, 1 - pulseR/600));
+
+  // Angry user tap indicator
+  var tapProgress = (u * 3) % 1;
+  s += ring(CX + 150, CY + 200, 40 * tapProgress, WHITE, 4, 1 - tapProgress);
+  s += dot(CX + 150, CY + 200, 16, AMBER, 0.9);
+
+  // Dimmed screen content
+  for (var i = 0; i < 6; i++) {
+    s += line(CX - 220, CY - 400 + i * 80, CX + 180, CY - 400 + i * 80, DIM, 10, 0.4);
+  }
+
+  // Question mark glyph rendered via simple lines
+  var qx = CX, qy = CY - 150;
+  s += pathTag("M " + (qx-50) + " " + (qy-50) + " C " + (qx-50) + " " + (qy-130) + ", " + (qx+50) + " " + (qy-130) + ", " + (qx+50) + " " + (qy-50) + " C " + (qx+50) + " " + (qy-10) + ", " + qx + " " + qy + ", " + qx + " " + (qy+60), WHITE, 16, 0.85);
+  s += dot(qx, qy + 130, 12, WHITE, 0.85);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND — Signal blue sensor beams & turning gear inside circuitry */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  s += heroPhone(CX, CY, 720, 1400, BLUE, 10, "#0a0a1a", 0.9);
+
+  // Internal circuitry grid lines
+  for (var i = 0; i < 5; i++) {
+    var yPos = CY - 500 + i * 250;
+    s += line(CX - 280, yPos, CX + 280, yPos, BLUE, 2, 0.3);
+  }
+  s += line(CX - 150, CY - 500, CX - 150, CY + 500, BLUE, 2, 0.3);
+  s += line(CX + 150, CY - 500, CX + 150, CY + 500, BLUE, 2, 0.3);
+
+  // Sensor icon at top emitting light rays (signal blue)
+  var sx = CX, sy = CY - 450;
+  s += dot(sx, sy, 30, BLUE, 0.9);
+  s += ring(sx, sy, 60, BLUE, 4, 0.7);
+  for (var r = 0; r < 5; r++) {
+    var ang = Math.PI * 0.15 + r * Math.PI * 0.17;
+    s += line(sx + Math.cos(ang)*70, sy + Math.sin(ang)*70, sx + Math.cos(ang)*140, sy + Math.sin(ang)*140, BLUE, 4, 0.8);
+  }
+
+  // Turning gear cog in middle
+  var gx = CX, gy = CY;
+  var rot = u * Math.PI * 4;
+  s += ring(gx, gy, 90, BLUE, 10, 0.8);
+  for (var g = 0; g < 6; g++) {
+    var ang = rot + g * Math.PI / 3;
+    s += line(gx + Math.cos(ang)*70, gy + Math.sin(ang)*70, gx + Math.cos(ang)*115, gy + Math.sin(ang)*115, BLUE, 12, 0.8);
+  }
+  s += dot(gx, gy, 35, "#0a0a1a", 1);
+  s += ring(gx, gy, 35, BLUE, 6, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE — Coral red heat waves building around battery stack */
+function scene5(u) {
+  var s = '';
+  var shake = Math.sin(u * 60) * 6 * smooth(u);
+  s += '<g ' + camera(1.0, 0, shake) + '>';
+
+  s += heroPhone(CX, CY, 720, 1400, CORAL, 12, "#1a0505", 0.9);
+
+  // Battery stack icon in center
+  var bx = CX, by = CY;
+  var bw = 320, bh = 480;
+  s += rrectStroke(bx, by, bw, bh, 30, CORAL, 10, 0.9);
+  // Battery terminal top
+  s += rrect(bx, by - bh/2 - 25, 100, 25, 8, CORAL, 0.9);
+
+  // Cells filling inside battery turning coral red
+  var fillH = lerp(100, 420, smooth(u));
+  s += '<rect x="' + (bx - bw/2 + 20) + '" y="' + (by + bh/2 - 20 - fillH) + '" width="' + (bw - 40) + '" height="' + fillH + '" rx="16" fill="' + CORAL + '" opacity="0.8"/>';
+
+  // Heat wave lines radiating outward
+  for (var h = 0; h < 4; h++) {
+    var hy = by - 200 + h * 120;
+    var waveOff = Math.sin(u * 20 + h) * 20;
+    s += pathTag("M " + (bx - 240 + waveOff) + " " + hy + " Q " + (bx - 280) + " " + (hy - 40) + " " + (bx - 240 + waveOff) + " " + (hy - 80), CORAL, 6, 0.7);
+    s += pathTag("M " + (bx + 240 - waveOff) + " " + hy + " Q " + (bx + 280) + " " + (hy - 40) + " " + (bx + 240 - waveOff) + " " + (hy - 80), CORAL, 6, 0.7);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN / CHANGE — Stable dim amber screen with protective shield, wide pull back */
+function scene6(u) {
+  var s = '';
+  // Camera zooms back out to Scene 1 wide framing
+  var zoom = lerp(1.3, 1.0, smooth(u));
+  s += '<g ' + camera(zoom, 0, lerp(120, 0, smooth(u))) + '>';
+
+  // Stick figure user calm
+  s += stickFigure(CX, CY + 200, 1, WHITE, WHITE);
+  s += line(CX - 10, CY + 18, CX + 10, CY + 18, WHITE, 4); // calm eyes
+
+  // Phone in hands at stable dim amber
+  var px = CX, py = CY + 80;
+  s += heroPhone(px, py, 160, 280, AMBER, 8, AMBER, 0.25);
+
+  // Shield icon settling over battery inside phone
+  var shieldScale = smooth(ramp(u, 0.2, 0.7));
+  if (shieldScale > 0) {
+    var sx = px, sy = py;
+    // Shield path
+    var sw = 70 * shieldScale, sh = 90 * shieldScale;
+    var d = "M " + sx + " " + (sy - sh/2) + " L " + (sx + sw/2) + " " + (sy - sh/4) + " L " + (sx + sw/2) + " " + (sy + sh/4) + " C " + (sx + sw/2) + " " + (sy + sh/2) + ", " + sx + " " + (sy + sh/2 + 20) + ", " + sx + " " + (sy + sh/2 + 20) + " C " + sx + " " + (sy + sh/2 + 20) + ", " + (sx - sw/2) + " " + (sy + sh/2) + ", " + (sx - sw/2) + " " + (sy + sh/4) + " L " + (sx - sw/2) + " " + (sy - sh/4) + " Z";
+    s += pathTag(d, BLUE, 6, 0.95);
+    s += '<path d="' + d + '" fill="' + BLUE + '" fill-opacity="0.3"/>';
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+
+function boot() { 
+  render(0); 
+  window.__ready = true; 
+}
+
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { 
+  boot(); 
+}
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
