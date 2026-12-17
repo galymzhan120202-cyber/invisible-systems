@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Your Phone Knows What You Want to Say</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#4C86F0";              // signal blue -> predictive algorithm / probability network
+var AMBER = "#F2A93B";              // warm amber  -> user typing / personal intent
+var CORAL = "#FF5B5B";              // coral red   -> naive assumption of mind-reading
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* stick figure helper: seated or standing user with phone */
+function stickUser(x, y, headCol, armAngle, op) {
+  op = op == null ? 1 : op;
+  var g = '<g opacity="' + op + '">';
+  // torso
+  g += line(x, y - 100, x, y - 20, WHITE, 9);
+  // head
+  g += dot(x, y - 135, 26, headCol);
+  // legs sitting
+  g += line(x, y - 20, x - 45, y + 30, WHITE, 8);
+  g += line(x - 45, y + 30, x - 20, y + 90, WHITE, 8);
+  g += line(x, y - 20, x + 40, y + 30, WHITE, 8);
+  g += line(x + 40, y + 30, x + 55, y + 90, WHITE, 8);
+  // arm reaching for tile
+  var handX = x + 70, handY = y - 50 + armAngle;
+  g += line(x, y - 80, handX, handY, WHITE, 8);
+  g += dot(handX, handY, 9, WHITE);
+  g += '</g>';
+  return g;
+}
+
+/* HERO ELEMENT: The glowing rectangular smartphone tile */
+function heroTile(x, y, w, h, col, progress, op) {
+  op = op == null ? 1 : op;
+  var g = '<g opacity="' + op + '">';
+  // outer glow
+  g += rrect(x, y, w + 24, h + 24, 32, col, 0.18 * pulse(progress, 0.5, 0.5) + 0.1);
+  // main body
+  g += rrect(x, y, w, h, 24, '#111115', 0.95);
+  g += rrectStroke(x, y, w, h, 24, col, 8, 0.95);
+  // screen details (typing lines / word suggestions)
+  var lineW = w - 80;
+  g += line(x - lineW/2, y - 120, x - lineW/2 + lineW * 0.6, y - 120, col, 8, 0.8);
+  g += line(x - lineW/2, y - 70, x - lineW/2 + lineW * 0.35, y - 70, WHITE, 6, 0.6);
+  // suggestion pills
+  g += rrect(x - 140, y + 20, 160, 54, 20, col, 0.3);
+  g += rrect(x + 60, y + 20, 180, 54, 20, col, 0.9);
+  g += '</g>';
+  return g;
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // background ambient grid
+  for (var i = 0; i < 5; i++) {
+    s += line(180 + i * 180, TOP, 180 + i * 180, BOT, WHITE, 2, 0.04);
+  }
+  // User sitting and typing on the amber hero tile
+  var tileX = CX, tileY = CY + 120;
+  var tw = 480, th = 680;
+  var pulseVal = Math.sin(u * Math.PI * 4) * 0.2 + 0.8;
+  
+  s += heroTile(tileX, tileY, tw, th, AMBER, u, 1);
+  
+  // stickman sitting above tile
+  s += stickUser(CX - 120, CY - 180, AMBER, Math.sin(u * Math.PI * 8) * 6, 1);
+
+  // Floating word bubble popping out smoothly
+  var bubbleProg = smooth(ramp(u, 0.3, 0.7));
+  if (bubbleProg > 0) {
+    var bx = CX + 120, by = CY - 240 - bubbleProg * 80;
+    s += '<g opacity="' + bubbleProg + '">';
+    s += rrect(bx, by, 280, 90, 30, AMBER, 0.92);
+    // simulated word icon inside bubble (bars)
+    s += line(bx - 90, by, bx + 90, by, '#000000', 10, 0.9);
+    s += '</g>';
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  // Camera pushes inward toward the stickman's pulsing brain icon in coral red
+  var zoom = lerp(1.0, 1.4, smooth(u));
+  var driftY = lerp(0, -140, smooth(u));
+  s += '<g ' + camera(zoom, 0, driftY) + '>';
+
+  // Transitioning tile contracting into inspection zone
+  var boxW = lerp(480, 260, smooth(u));
+  var boxH = lerp(680, 260, smooth(u));
+  s += heroTile(CX, CY + 80, boxW, boxH, CORAL, u, 1);
+
+  // stickman inspecting head
+  s += stickUser(CX, CY + 20, CORAL, 0, 1);
+  // arm raised pointing to head
+  s += line(CX - 20, CY - 60, CX, CY - 180, WHITE, 8);
+  s += dot(CX, CY - 180, 12, CORAL);
+
+  // Coral red magnifying glass inspecting head
+  var magProgress = smooth(ramp(u, 0.2, 0.8));
+  var magX = CX + Math.sin(u * Math.PI * 3) * 80;
+  var magY = CY - 220 + Math.cos(u * Math.PI * 2) * 40;
+  s += '<g opacity="' + magProgress + '">';
+  s += ring(magX, magY, 90, CORAL, 12, 0.95);
+  s += line(magX + 64, magY + 64, magX + 140, magY + 140, CORAL, 14);
+  s += '</g>';
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.2, 0, -140) + '>';
+
+  // Chaotic messy pile of floating red question marks / nodes dissolving into grid
+  var collapse = smooth(ramp(u, 0.2, 0.8));
+  
+  for (var i = 0; i < 18; i++) {
+    var seedX = CX + (rnd(i) - 0.5) * 700;
+    var seedY = (CY - 300) + (rnd(i + 15) - 0.5) * 800;
+    
+    // target grid positions
+    var col = i % 4;
+    var row = Math.floor(i / 4);
+    var targetX = CX - 300 + col * 200;
+    var targetY = (CY - 400) + row * 160;
+
+    var curX = lerp(seedX, targetX, collapse);
+    var curY = lerp(seedY, targetY, collapse);
+
+    var op = lerp(0.4, 0.9, collapse);
+    s += rrect(curX, curY, 120, 80, 16, CORAL, op);
+    s += line(curX - 30, curY, curX + 30, curY, '#000', 8, op);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Smooth zoom out revealing the vast probability web glowing in signal blue
+  var expand = smooth(ramp(u, 0.1, 0.6));
+  var scale = lerp(1.2, 1.0, expand);
+  s += '<g ' + camera(scale, 0, 0) + '>';
+
+  // central probability matrix node
+  s += heroTile(CX, CY, lerp(260, 700, expand), lerp(260, 900, expand), BLUE, u, 0.9);
+
+  // Connecting webs and weighted nodes snapping into place
+  for (var i = 0; i < 12; i++) {
+    var angle = (i / 12) * Math.PI * 2;
+    var dist = lerp(100, 420, expand);
+    var nx = CX + Math.cos(angle) * dist;
+    var ny = CY + Math.sin(angle) * dist;
+
+    s += line(CX, CY, nx, ny, BLUE, 4, 0.6);
+    s += rrect(nx, ny, 110, 50, 14, BLUE, 0.85);
+    s += line(nx - 30, ny, nx + 30, ny, WHITE, 6, 0.8);
+  }
+
+  s += '</g>';
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  // Camera tracks right alongside the walking stickman as paths narrow
+  var trackX = lerp(-200, 200, u);
+  s += '<g ' + camera(1.1, trackX, 0) + '>';
+
+  // Narrow conveyor belt made of words
+  var beltY = CY + 300;
+  s += line(CX - 800, beltY, CX + 1000, beltY, BLUE, 16, 0.8);
+  
+  // scrolling conveyor markers
+  var off = (u * 400) % 120;
+  for (var x = CX - 800 - off; x < CX + 1000; x += 120) {
+    s += line(x, beltY - 30, x + 40, beltY - 30, WHITE, 6, 0.5);
+  }
+
+  // Walking stickman on belt
+  var manX = CX - 100 + Math.sin(u * Math.PI * 10) * 15;
+  var manY = beltY - 90;
+  s += stickUser(manX, manY, BLUE, 0, 1);
+
+  // Heavy blocks stacking up behind him
+  var stackProg = smooth(ramp(u, 0.1, 0.9));
+  var blockCount = Math.floor(stackProg * 8);
+  for (var b = 0; b < blockCount; b++) {
+    var bx = manX - 180 - b * 90;
+    var by = beltY - 45 - (b % 3) * 60;
+    s += rrect(bx, by, 80, 50, 10, CORAL, 0.85);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Camera pulls back to full original framing; tile pulses with calm signal blue
+  var reform = smooth(ramp(u, 0.2, 0.8));
+  var tw = lerp(700, 480, reform);
+  var th = lerp(900, 680, reform);
+
+  s += heroTile(CX, CY + 120, tw, th, BLUE, u, 1);
+
+  // stickman sitting back at tile
+  s += stickUser(CX - 120, CY - 180, BLUE, 0, 1);
+
+  // Transparent blue vector lines guiding fingers before he taps
+  var guideProg = smooth(ramp(u, 0.4, 0.9));
+  if (guideProg > 0) {
+    s += '<g opacity="' + guideProg + '">';
+    s += pathTag("M " + (CX - 50) + " " + (CY - 50) + " Q " + CX + " " + (CY + 80) + " " + (CX + 80) + " " + (CY + 180), BLUE, 6, 0.8);
+    s += dot(CX + 80, CY + 180, 16, BLUE, 0.95);
+    s += '</g>';
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
