@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why App Icons Have So Many Shapes</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> system / grid boundaries
+var AMBER = "#F2A93B";              // warm amber  -> user / selection / hero
+var CORAL = "#FF5B5B";              // coral red   -> naive uniform grid / friction
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* stick-figure hero holding an app tile */
+function stickmanWithTile(x, y, tileShape, tileCol, tileScale, armRaise, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // legs
+  g += line(x, y, x - 35, y + 140, WHITE, 9);
+  g += line(x, y, x + 35, y + 140, WHITE, 9);
+  // body
+  g += line(x, y, x, y - 130, WHITE, 9);
+  // head
+  g += dot(x, y - 170, 32, WHITE);
+  // left arm (resting)
+  g += line(x, y - 90, x - 50, y - 20, WHITE, 9);
+  
+  // right arm reaching up to hold tile
+  var rArmX = x + 50, rArmY = y - 90 - (armRaise ? 60 : 20);
+  g += line(x, y - 90, rArmX, rArmY, WHITE, 9);
+
+  // tile held by stickman
+  var ts = tileScale || 1;
+  var tw = 120 * ts, th = 120 * ts;
+  var tx = rArmX + 10, ty = rArmY - 20;
+  if (tileShape === 'square') {
+    g += '<rect x="' + (tx - tw/2) + '" y="' + (ty - th/2) + '" width="' + tw + '" height="' + th + '" rx="16" fill="' + tileCol + '" stroke="' + WHITE + '" stroke-width="4"/>';
+  } else if (tileShape === 'circle') {
+    g += '<circle cx="' + tx + '" cy="' + ty + '" r="' + (tw/2) + '" fill="' + tileCol + '" stroke="' + WHITE + '" stroke-width="4"/>';
+  } else if (tileShape === 'squircle') {
+    g += '<rect x="' + (tx - tw/2) + '" y="' + (ty - th/2) + '" width="' + tw + '" height="' + th + '" rx="38" fill="' + tileCol + '" stroke="' + WHITE + '" stroke-width="4"/>';
+  } else if (tileShape === 'shield') {
+    var d = "M " + tx + " " + (ty - th/2) + " L " + (tx + tw/2) + " " + (ty - th/4) + " L " + (tx + tw/2) + " " + (ty + th/4) + " Q " + tx + " " + (ty + th/2 + 20) + " " + (tx - tw/2) + " " + (ty + th/4) + " L " + (tx - tw/2) + " " + (ty - th/4) + " Z";
+    g += '<path d="' + d + '" fill="' + tileCol + '" stroke="' + WHITE + '" stroke-width="4"/>';
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES (0-10s, 10-20s, 20-30s, 30-40s, 40-50s, 50-60s)
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED — 9:16 grid of glowing white squares, stickman points */
+function scene1(u) {
+  var s = '';
+  var panY = lerp(0, 120, smooth(u));
+  s += '<g ' + camera(1.0, 0, panY) + '>';
+  
+  // Background grid of 9:16 app tiles filling TOP to BOT
+  var cols = 5, rows = 9;
+  var startX = 140, stepX = 200;
+  var startY = 220, stepY = 180;
+
+  for (var r = 0; r < rows; r++) {
+    for (var c = 0; c < cols; c++) {
+      var bx = startX + c * stepX;
+      var by = startY + r * stepY;
+      var isTarget = (c === 2 && r === 4);
+      var col = isTarget ? AMBER : WHITE;
+      var op = isTarget ? 0.95 : (0.15 + rnd(r * 7 + c) * 0.25);
+      s += '<rect x="' + (bx - 70) + '" y="' + (by - 70) + '" width="140" height="140" rx="30" fill="none" stroke="' + col + '" stroke-width="6" opacity="' + op + '"/>';
+      // inner icon glyph placeholder
+      if (isTarget) {
+        s += dot(bx, by, 24, AMBER, 0.9);
+      } else {
+        s += dot(bx, by, 14, DIM, 0.4);
+      }
+    }
+  }
+
+  // Stickman standing at bottom pointing up at the target app
+  s += stickmanWithTile(CX, 1550, 'square', AMBER, 1, true, 1);
+  s += line(CX, 1380, CX + 80, 1060, AMBER, 8); // pointing arm ray
+  s += ring(CX + 80, 1060, 40 + Math.sin(u * Math.PI * 4) * 15, AMBER, 4, 0.8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO — Zoom in on selected icon flashing coral red in identical grid */
+function scene2(u) {
+  var s = '';
+  var zoom = lerp(1.0, 2.2, smooth(u));
+  var shake = Math.sin(u * 50) * 4 * pulse(u, 0.3, 0.2);
+  s += '<g ' + camera(zoom, shake, 300) + '>';
+
+  var cols = 5, rows = 7;
+  var startX = 140, stepX = 200;
+  var startY = 300, stepY = 180;
+
+  for (var r = 0; r < rows; r++) {
+    for (var c = 0; c < cols; c++) {
+      var bx = startX + c * stepX;
+      var by = startY + r * stepY;
+      var isTarget = (c === 2 && r === 2);
+      var flash = isTarget && (Math.floor(u * 12) % 2 === 0);
+      var col = flash ? CORAL : (isTarget ? AMBER : WHITE);
+      var op = isTarget ? 1.0 : 0.3;
+      s += '<rect x="' + (bx - 70) + '" y="' + (by - 70) + '" width="140" height="140" rx="30" fill="' + (flash ? CORAL : 'none') + '" stroke="' + col + '" stroke-width="8" opacity="' + op + '"/>';
+      s += dot(bx, by, 20, col, op);
+    }
+  }
+
+  // frustrated stickman head and hands near target
+  s += stickmanWithTile(CX, 1050, 'square', CORAL, 0.9, false, 1);
+  // confusion sweat drop / question marks
+  s += pathTag("M " + (CX - 50) + " " + 820 + " Q " + (CX - 30) + " " + 780 + " " + (CX - 10) + " " + 810, CORAL, 6, 0.9);
+  s += dot(CX - 10, 835, 6, CORAL, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH — stickman scratches head, floating question marks around mismatched shapes */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.2, 0, 150) + '>';
+
+  // mismatched shapes background
+  var items = [
+    {x: 240, y: 500, type: 'square', col: CORAL},
+    {x: 540, y: 420, type: 'circle', col: WHITE},
+    {x: 840, y: 520, type: 'squircle', col: WHITE},
+    {x: 200, y: 850, type: 'shield', col: WHITE},
+    {x: 880, y: 830, type: 'square', col: CORAL},
+    {x: 540, y: 780, type: 'squircle', col: CORAL}
+  ];
+
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    var floatY = Math.sin(u * Math.PI * 3 + i) * 15;
+    s += '<rect x="' + (it.x - 60) + '" y="' + (it.y - 60 + floatY) + '" width="120" height="120" rx="' + (it.type==='circle'?60:(it.type==='squircle'?35:16)) + '" fill="none" stroke="' + it.col + '" stroke-width="6" opacity="0.8"/>';
+    s += dot(it.x, it.y + floatY, 15, it.col, 0.8);
+    // question mark floating near some
+    if (i % 2 === 0) {
+      s += pathTag("M " + (it.x - 20) + " " + (it.y + floatY - 80) + " Q " + it.x + " " + (it.y + floatY - 110) + " " + (it.x + 20) + " " + (it.y + floatY - 80), AMBER, 5, 0.8);
+      s += dot(it.x, it.y + floatY - 60, 5, AMBER, 0.8);
+    }
+  }
+
+  // stickman inside coral box scratching head
+  s += stickmanWithTile(CX, 1200, 'square', CORAL, 1, false, 1);
+  // hand scratching head
+  s += line(CX, 1030, CX + 30, 990, WHITE, 8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND — signal-blue guide lines carve out distinct circles, squarcles, shields */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  var gridProgress = smooth(ramp(u, 0.1, 0.6));
+
+  // Signal blue underlying geometry grid framing the screen
+  s += rrectStroke(CX, CY - 200, 800, 500, 40, BLUE, 4, 0.4 * gridProgress);
+  s += line(140, CY - 200, 940, CY - 200, BLUE, 2, 0.3 * gridProgress);
+  s += line(540, CY - 450, 540, CY + 50, BLUE, 2, 0.3 * gridProgress);
+
+  // Distinct silhouette boundaries snapping in
+  var slots = [
+    {x: 300, y: 650, shape: 'circle', col: BLUE},
+    {x: 540, y: 650, shape: 'squircle', col: AMBER},
+    {x: 780, y: 650, shape: 'shield', col: WHITE},
+    {x: 300, y: 1050, shape: 'squircle', col: WHITE},
+    {x: 540, y: 1050, shape: 'shield', col: BLUE},
+    {x: 780, y: 1050, shape: 'circle', col: WHITE}
+  ];
+
+  for (var i = 0; i < slots.length; i++) {
+    var sl = slots[i];
+    var tw = 140, th = 140;
+    if (sl.shape === 'circle') {
+      s += ring(sl.x, sl.y, tw/2, sl.col, 8, 0.9);
+      s += dot(sl.x, sl.y, 25, sl.col, 0.9);
+    } else if (sl.shape === 'squircle') {
+      s += rrectStroke(sl.x, sl.y, tw, th, 45, sl.col, 8, 0.9);
+      s += dot(sl.x, sl.y, 25, sl.col, 0.9);
+    } else if (sl.shape === 'shield') {
+      var d = "M " + sl.x + " " + (sl.y - th/2) + " L " + (sl.x + tw/2) + " " + (sl.y - th/4) + " L " + (sl.x + tw/2) + " " + (sl.y + th/4) + " Q " + sl.x + " " + (sl.y + th/2 + 20) + " " + (sl.x - tw/2) + " " + (sl.y + th/4) + " Z";
+      s += pathTag(d, sl.col, 8, 0.9);
+      s += dot(sl.x, sl.y, 25, sl.col, 0.9);
+    }
+  }
+
+  // stickman observing confidently with squircle tile
+  s += stickmanWithTile(CX, 1550, 'squircle', AMBER, 1, true, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE — identical coral squares cognitive penalty, then visual ripple back */
+function scene5(u) {
+  var s = '';
+  var flashAll = u < 0.4;
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  if (flashAll) {
+    // Screen filled with uniform coral squares
+    var cols = 6, rows = 10;
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        var bx = 110 + c * 175;
+        var by = 120 + r * 175;
+        s += '<rect x="' + (bx - 70) + '" y="' + (by - 70) + '" width="140" height="140" rx="20" fill="' + CORAL + '" opacity="0.85"/>';
+        s += dot(bx, by, 20, WHITE, 0.9);
+      }
+    }
+    // massive cognitive friction warning ring
+    s += ring(CX, CY, 400 + Math.sin(u * 20) * 30, CORAL, 12, 0.9);
+  } else {
+    // Ripple back to mixed distinct shapes
+    var trans = smooth(ramp(u, 0.4, 0.7));
+    var cols = 5, rows = 7;
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        var bx = 140 + c * 200;
+        var by = 300 + r * 190;
+        var shapeType = (c+r)%3 === 0 ? 'circle' : ((c+r)%3 === 1 ? 'squircle' : 'shield');
+        var col = (c === 2 && r === 2) ? AMBER : WHITE;
+        
+        if (shapeType === 'circle') {
+          s += ring(bx, by, 60, col, 6, 0.8);
+        } else if (shapeType === 'squircle') {
+          s += rrectStroke(bx, by, 120, 120, 40, col, 6, 0.8);
+        } else {
+          s += rrectStroke(bx, by, 120, 120, 16, col, 6, 0.8);
+        }
+        s += dot(bx, by, 16, col, 0.8);
+      }
+    }
+    s += stickmanWithTile(CX, 1650, 'shield', AMBER, 1, false, 1);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE — stickman thumbs up, distinct silhouettes pulse in warm amber */
+function scene6(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.1, smooth(u));
+  s += '<g ' + camera(zoom, 0, 0);
+
+  // Softly fading out background grid of distinct shapes
+  var fadeOut = 1 - smooth(ramp(u, 0.6, 1.0));
+  var cols = 3, rows = 3;
+  var items = [
+    {x: 270, y: 500, shape: 'circle', col: AMBER},
+    {x: 540, y: 400, shape: 'squircle', col: BLUE},
+    {x: 810, y: 500, shape: 'shield', col: WHITE},
+    {x: 270, y: 800, shape: 'shield', col: WHITE},
+    {x: 540, y: 900, shape: 'circle', col: AMBER},
+    {x: 810, y: 800, shape: 'squircle', col: BLUE}
+  ];
+
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    var pulseAmt = 1 + Math.sin(u * Math.PI * 4 + i) * 0.05;
+    if (it.shape === 'circle') {
+      s += ring(it.x, it.y, 70 * pulseAmt, it.col, 6, fadeOut * 0.8);
+    } else if (it.shape === 'squircle') {
+      s += rrectStroke(it.x, it.y, 140 * pulseAmt, 140 * pulseAmt, 45, it.col, 6, fadeOut * 0.8);
+    } else {
+      var d = "M " + it.x + " " + (it.y - 70) + " L " + (it.x + 70) + " " + (it.y - 35) + " L " + (it.x + 70) + " " + (it.y + 35) + " Q " + it.x + " " + (it.y + 90) + " " + (it.x - 70) + " " + (it.y + 35) + " Z";
+      s += pathTag(d, it.col, 6, fadeOut * 0.8);
+    }
+    s += dot(it.x, it.y, 20, it.col, fadeOut * 0.9);
+  }
+
+  // Confident stickman giving thumbs up in center with golden amber squircle
+  var suY = lerp(1300, 1250, smooth(u));
+  s += stickmanWithTile(CX, suY, 'squircle', AMBER, 1.2, true, 1);
+  // thumbs up arm extension
+  s += line(CX + 50, suY - 110, CX + 120, suY - 150, AMBER, 9);
+  s += dot(CX + 120, suY - 150, 16, AMBER, 1);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

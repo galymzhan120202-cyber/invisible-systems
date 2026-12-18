@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You walk into an empty room and stare at a grid of empty chairs, hoping to pick the absolute best one for the night.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "You want the center spot right in the sweet zone, so you grab the very first decent seat near the front aisle right away.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You sit down feeling smart, but as the room fills up, better views open up all around you while you are frozen in place.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "The hidden rule of sequential choice is simple: committing too early cuts you off from superior options that appear later.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "The heavy cost of your impatience is watching everyone else slide into prime locations while your view gets blocked.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Next time you choose, hold your ground a bit longer, watch the pattern unfold, and let the best spot come to you.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

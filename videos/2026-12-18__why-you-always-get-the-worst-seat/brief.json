@@ -1,0 +1,15 @@
+{
+  "id": "why-you-always-get-the-worst-seat",
+  "slug": "2026-12-18__why-you-always-get-the-worst-seat",
+  "title_working": "Why You Always Get the Worst Seat",
+  "system": "sequential choice & commitment bias",
+  "cluster": "queues-and-waiting",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-18T12:30:53+00:00",
+  "produced_at": "2026-12-18T12:33:07+00:00",
+  "verify": "PASS",
+  "takeaway": "Early choices feel safer, but locking in too fast forces you to accept the absolute worst options the system has left.",
+  "animation_source": "llm"
+}

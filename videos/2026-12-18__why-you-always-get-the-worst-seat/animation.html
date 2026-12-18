@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why You Always Get the Worst Seat</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#4C86F0";
+var AMBER = "#F2A93B";
+var CORAL = "#FF5B5B";
+
+var DUR = 60;
+window.__duration = DUR;
+
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+function chairOutline(x, y, col, sw, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += rrectStroke(x, y + 10, 70, 70, 14, col, sw);
+  g += line(x - 30, y - 35, x - 30, y + 45, col, sw);
+  g += line(x + 30, y - 35, x + 30, y + 45, col, sw);
+  g += '</g>';
+  return g;
+}
+
+function heroFigure(x, y, headCol, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += dot(x, y - 50, 22, headCol);
+  g += line(x, y - 28, x, y + 25, WHITE, 8);
+  g += line(x - 22, y + 55, x, y + 22, WHITE, 8);
+  g += line(x + 22, y + 55, x, y + 22, WHITE, 8);
+  g += line(x, y + 25, x - 18, y + 85, WHITE, 8);
+  g += line(x, y + 25, x + 18, y + 85, WHITE, 8);
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+function grid5x5(activeRow, activeCol, hlCol) {
+  var g = '';
+  var startX = 240, startY = 480, gapX = 150, gapY = 270;
+  for (var r = 0; r < 5; r++) {
+    for (var c = 0; c < 5; c++) {
+      var cx = startX + c * gapX;
+      var cy = startY + r * gapY;
+      var isTarget = (r === activeRow && c === activeCol);
+      var col = isTarget ? (hlCol || AMBER) : WHITE;
+      var sw = isTarget ? 8 : 4;
+      g += chairOutline(cx, cy, col, sw, isTarget ? 1 : 0.6);
+    }
+  }
+  return g;
+}
+
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.08, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  s += grid5x5(-1, -1, WHITE);
+  s += heroFigure(CX, 1550, AMBER, smooth(ramp(u, 0.0, 0.3)));
+  s += '</g>';
+  return s;
+}
+
+function scene2(u) {
+  var s = '';
+  var sY = lerp(1550, 1320, smooth(ramp(u, 0.0, 0.5)));
+  s += '<g ' + camera(1.08, 0, lerp(0, 150, smooth(u))) + '>';
+  s += grid5x5(3, 1, AMBER);
+  s += heroFigure(CX - 150, sY, AMBER, 1);
+  if (u > 0.5) {
+    var stamp = smooth(ramp(u, 0.5, 0.7));
+    s += rrectStroke(CX - 150, 1330 + 10, 80 * stamp, 80 * stamp, 16, AMBER, 6, stamp);
+  }
+  s += '</g>';
+  return s;
+}
+
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.15, 0, 200) + '>';
+  s += grid5x5(3, 1, AMBER);
+  
+  var crowdProg = smooth(ramp(u, 0.1, 0.8));
+  var totalCrowd = Math.floor(crowdProg * 20);
+  var idx = 0;
+  var startX = 240, startY = 480, gapX = 150, gapY = 270;
+  for (var r = 0; r < 5; r++) {
+    for (var c = 0; c < 5; c++) {
+      if (r === 3 && c === 1) continue;
+      if (idx < totalCrowd) {
+        var cx = startX + c * gapX;
+        var cy = startY + r * gapY;
+        s += dot(cx, cy + 10, 28, BLUE, 0.85);
+        s += dot(cx, cy - 20, 14, WHITE, 0.9);
+      }
+      idx++;
+    }
+  }
+  s += heroFigure(CX - 150, 1320, AMBER, 1);
+  s += '</g>';
+  return s;
+}
+
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.15, 0, 200) + '>';
+  s += grid5x5(3, 1, CORAL);
+  
+  var lineY = lerp(TOP, 1600, smooth(ramp(u, 0.1, 0.6)));
+  s += line(100, lineY, 980, lineY, BLUE, 8, 0.9);
+  s += line(100, lineY - 20, 100, lineY + 20, BLUE, 8, 0.9);
+  s += line(980, lineY - 20, 980, lineY + 20, BLUE, 8, 0.9);
+
+  var startX = 240, startY = 480, gapX = 150, gapY = 270;
+  for (var r = 0; r < 5; r++) {
+    for (var c = 0; c < 5; c++) {
+      if (r === 3 && c === 1) continue;
+      var cx = startX + c * gapX;
+      var cy = startY + r * gapY;
+      s += dot(cx, cy + 10, 28, BLUE, 0.85);
+      s += dot(cx, cy - 20, 14, WHITE, 0.9);
+    }
+  }
+  s += heroFigure(CX - 150, 1320, AMBER, 1);
+  s += '</g>';
+  return s;
+}
+
+function scene5(u) {
+  var s = '';
+  var squeeze = Math.sin(u * Math.PI * 4) * 10 * (1 - u);
+  s += '<g ' + camera(1.18, squeeze, 220) + '>';
+  s += grid5x5(3, 1, CORAL);
+
+  var startX = 240, startY = 480, gapX = 150, gapY = 270;
+  for (var r = 0; r < 3; r++) {
+    for (var c = 0; c < 5; c++) {
+      var cx = startX + c * gapX;
+      var cy = startY + r * gapY;
+      s += dot(cx, cy + 10, 32, BLUE, 0.95);
+      s += dot(cx, cy - 20, 16, WHITE, 0.95);
+    }
+  }
+
+  var rx = CX - 150, ry = 1330;
+  s += pathTag("M " + (rx - 60) + " " + (ry - 40) + " L " + (rx - 80) + " " + (ry - 40) + " L " + (rx - 80) + " " + (ry + 60) + " L " + (rx - 60) + " " + (ry + 60), CORAL, 8, 0.9);
+  s += pathTag("M " + (rx + 60) + " " + (ry - 40) + " L " + (rx + 80) + " " + (ry - 40) + " L " + (rx + 80) + " " + (ry + 60) + " L " + (rx + 60) + " " + (ry + 60), CORAL, 8, 0.9);
+
+  s += heroFigure(CX - 150, 1320, AMBER, 1);
+  s += '</g>';
+  return s;
+}
+
+function scene6(u) {
+  var s = '';
+  var scale = lerp(1.18, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, lerp(220, 0, smooth(u))) + '>';
+  s += grid5x5(-1, -1, WHITE);
+
+  var wave = (u * 3) % 1;
+  for (var i = 0; i < 5; i++) {
+    var wy = lerp(BOT, TOP, (i * 0.2 + wave) % 1);
+    s += line(180, wy, 900, wy, BLUE, 6, 0.35);
+  }
+
+  var stepX = lerp(CX - 150, CX, smooth(ramp(u, 0.3, 0.7)));
+  var stepY = lerp(1320, 1550, smooth(ramp(u, 0.3, 0.7)));
+  s += heroFigure(stepX, stepY, AMBER, 1);
+
+  if (u > 0.6) {
+    var nod = Math.sin((u - 0.6) * Math.PI * 4) * 10;
+    s += line(stepX, stepY - 50, stepX + nod, stepY - 80, WHITE, 8);
+  }
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  var stage = document.getElementById("stage");
+  if (stage) {
+    stage.innerHTML = SCENES[idx](u);
+  }
+}
+
+window.__seek = function (s) { render(s); };
+
+function boot() {
+  render(0);
+  window.__ready = true;
+}
+
+if (document.readyState === "complete" || document.readyState === "interactive") {
+  boot();
+} else {
+  window.addEventListener("DOMContentLoaded", boot);
+  window.addEventListener("load", boot);
+}
+setTimeout(boot, 100);
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
