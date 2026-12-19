@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Traffic Lights Seem Always Green</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#4C86F0";  // green lights / systemic flow
+var AMBER = "#F2A93B";  // viewer / car / desire
+var CORAL = "#FF5B5B";  // red lights / stopping / friction
+
+var DUR = 60;
+window.__duration = DUR;
+
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+function car(x, y, col, leanForward, op, glow) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  if (glow) {
+    g += '<rect x="' + (x - 76) + '" y="' + (y - 42) + '" width="152" height="92" rx="28" fill="none" stroke="' + AMBER + '" stroke-width="24" opacity="0.3"/>';
+  }
+  g += '<rect x="' + (x - 66) + '" y="' + (y - 34) + '" width="132" height="76" rx="22" fill="none" stroke="' + col + '" stroke-width="10"/>';
+  g += dot(x, y - 58, 17, col);
+  g += dot(x - 42, y + 46, 11, col);
+  g += dot(x + 42, y + 46, 11, col);
+  if (leanForward) {
+    g += line(x, y - 58, x + 24, y - 44, WHITE, 7);
+  } else {
+    g += line(x, y - 58, x - 10, y - 44, WHITE, 7);
+  }
+  g += '</g>';
+  return g;
+}
+
+function trafficLight(x, y, colorState, pulseOp) {
+  var g = '<g>';
+  g += rrectStroke(x, y, 64, 160, 16, WHITE, 6, 0.9);
+  g += dot(x, y - 48, 20, colorState === 'RED' ? CORAL : DIM, colorState === 'RED' ? (0.7 + 0.3 * pulseOp) : 0.2);
+  g += dot(x, y, 20, colorState === 'AMBER' ? AMBER : DIM, colorState === 'AMBER' ? (0.7 + 0.3 * pulseOp) : 0.2);
+  g += dot(x, y + 48, 20, colorState === 'BLUE' ? BLUE : DIM, colorState === 'BLUE' ? (0.7 + 0.3 * pulseOp) : 0.2);
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.02, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  s += line(80, 1400, 1000, 1400, WHITE, 8, 0.85); // street floor
+  s += line(80, 1420, 1000, 1420, WHITE, 2, 0.4);
+
+  var carX = lerp(200, 880, smooth(u));
+  var carY = 1350;
+
+  for (var i = 0; i < 3; i++) {
+    var lx = 320 + i * 260;
+    var active = (carX > lx - 180 && carX < lx + 180);
+    var state = active ? 'BLUE' : 'RED';
+    s += trafficLight(lx, 600, state, Math.sin(u * 20 + i));
+    s += line(lx, 680, lx, 1400, WHITE, 3, 0.2);
+  }
+
+  s += car(carX, carY, AMBER, false, 1, false);
+  s += '</g>';
+  return s;
+}
+
+function scene2(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.18, smooth(u));
+  s += '<g ' + camera(zoom, 0, -50) + '>';
+  s += line(80, 1400, 1000, 1400, WHITE, 8, 0.85);
+
+  var carX = lerp(200, 900, smooth(u));
+  var carY = 1350;
+
+  for (var i = 0; i < 4; i++) {
+    var lx = 180 + i * 240;
+    s += trafficLight(lx, 550, 'BLUE', Math.sin(u * 25 + i));
+    s += line(lx, 630, lx, 1400, BLUE, 4, 0.4);
+    s += ring(lx, 680, 50 + (u * 40) % 40, BLUE, 3, 1 - ((u * 3 + i * 0.3) % 1));
+  }
+
+  s += car(carX, carY, AMBER, true, 1, true);
+  s += '</g>';
+  return s;
+}
+
+function scene3(u) {
+  var s = '';
+  var shake = (u < 0.3) ? Math.sin(u * 60) * 12 * (1 - u * 3) : 0;
+  s += '<g ' + camera(1.15, shake, 0) + '>';
+  s += line(80, 1400, 1000, 1400, WHITE, 8, 0.5);
+
+  var stopProgress = smooth(clamp(u * 4, 0, 1));
+  var carX = lerp(200, 540, stopProgress);
+  var carY = 1350;
+
+  var wallHeight = lerp(0, 1200, smooth(ramp(u, 0.05, 0.35)));
+  s += '<rect x="460" y="' + (1400 - wallHeight) + '" width="160" height="' + wallHeight + '" rx="20" fill="' + CORAL + '" opacity="0.9"/>';
+  s += rrectStroke(540, 800, 180, 1200, 24, WHITE, 8, 0.9);
+
+  s += trafficLight(540, 350, 'RED', Math.sin(u * 10));
+
+  var lean = stopProgress < 0.95;
+  s += car(carX, carY, AMBER, lean, 1, false);
+
+  if (u > 0.4) {
+    var rip = (u - 0.4) * 300;
+    s += ring(540, 1350, rip, CORAL, 6, clamp(1 - (u - 0.4) * 2, 0, 1));
+  }
+  s += '</g>';
+  return s;
+}
+
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  var morph = smooth(ramp(u, 0.0, 0.3));
+  var bw = lerp(160, 420, morph);
+  var bh = lerp(1200, 900, morph);
+  var bx = CX;
+  var by = 960;
+
+  s += rrect(bx, by, bw, bh, 60, CORAL, 0.25);
+  s += rrectStroke(bx, by, bw, bh, 60, CORAL, 6, 0.85);
+
+  for (var i = 0; i < 8; i++) {
+    var angle = i * Math.PI * 0.25 + u * 2;
+    var nx = bx + Math.cos(angle) * 160;
+    var ny = by + Math.sin(angle) * 260;
+    s += dot(nx, ny, 18, CORAL, 0.9);
+    s += line(bx, by, nx, ny, CORAL, 4, 0.5);
+  }
+
+  for (var j = 0; j < 5; j++) {
+    var bx2 = 180 + j * 180;
+    var by2 = 1700 - Math.sin(j + u * 5) * 60;
+    s += dot(bx2, by2, 12, BLUE, 0.3);
+  }
+
+  s += rrect(CX, by, 220, 100, 20, WHITE, 0.15);
+  s += pathTag("M " + (CX - 80) + " " + by + " L " + (CX + 80) + " " + by, CORAL, 8, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  var tilt = Math.sin(u * Math.PI * 3) * 0.15 * (1 - u * 0.5);
+  var scaleY = 1200;
+  var scaleWidth = 700;
+
+  s += line(CX - scaleWidth / 2, scaleY, CX + scaleWidth / 2, scaleY, WHITE, 8, 0.9);
+  s += line(CX, 400, CX, scaleY, WHITE, 8, 0.9);
+
+  var leftY = scaleY + Math.sin(tilt) * 300;
+  var rightY = scaleY - Math.sin(tilt) * 300;
+  s += line(CX - scaleWidth / 2, leftY, CX + scaleWidth / 2, rightY, WHITE, 10, 0.9);
+
+  var stackProg = smooth(ramp(u, 0.1, 0.8));
+  var numBlocks = Math.floor(lerp(1, 10, stackProg));
+
+  for (var i = 0; i < numBlocks; i++) {
+    var by = leftY - i * 55 - 30;
+    s += rrect(CX - scaleWidth / 2, by, 160, 48, 10, CORAL, 0.92);
+  }
+
+  for (var j = 0; j < 2; j++) {
+    var bby = rightY - j * 55 - 30;
+    s += rrect(CX + scaleWidth / 2, bby, 160, 48, 10, BLUE, 0.4);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+function scene6(u) {
+  var s = '';
+  var zoom = lerp(0.9, 1.0, smooth(u));
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+
+  s += line(80, 1400, 1000, 1400, WHITE, 8, 0.85);
+
+  var carX = lerp(300, 700, smooth(u));
+  var carY = 1350;
+
+  var splitProg = smooth(ramp(u, 0.1, 0.6));
+  var wallW = lerp(200, 20, splitProg);
+  var wallOp = lerp(0.8, 0.1, splitProg);
+
+  s += rrect(540, 900, wallW, 800, 30, CORAL, wallOp);
+  s += rrectStroke(540, 900, wallW, 800, 30, WHITE, 4, wallOp);
+
+  s += trafficLight(300, 600, 'BLUE', 0.5);
+  s += trafficLight(780, 600, 'RED', 0.5);
+
+  s += car(carX, carY, AMBER, false, 1, false);
+
+  var nod = Math.sin(u * Math.PI * 4) * 6;
+  s += dot(carX, carY - 58 + nod, 17, AMBER);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

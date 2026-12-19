@@ -1,0 +1,15 @@
+{
+  "id": "why-software-updates-take-so-long",
+  "slug": "2026-12-19__why-software-updates-take-so-long",
+  "title_working": "Why Software Updates Take So Long",
+  "system": "download-unpack-install sequence optimization",
+  "cluster": "platforms-and-algorithms",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-19T11:53:01+00:00",
+  "produced_at": "2026-12-19T11:54:38+00:00",
+  "verify": "PASS",
+  "takeaway": "Large updates stall at the finish line because checking existing files and safely writing new ones takes vastly more disk operations than just downloading the data.",
+  "animation_source": "llm"
+}

@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Milk is Always at the Back</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> store perimeter / shelves / blueprint
+var AMBER = "#F2A93B";              // warm amber  -> customer path / milk carton
+var CORAL = "#FF5B5B";              // coral red   -> unplanned impulse items
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- drawing primitives ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* ---------- hero stick figure + shopping cart ---------- */
+/* 
+   x, y: center/feet anchor
+   numItems: how many coral items are in the basket (0 to 6)
+   hasMilk: boolean whether the amber milk carton is in the basket
+*/
+function heroFigureWithCart(x, y, numItems, hasMilk, op, facingLeft) {
+  op = (op == null ? 1 : op);
+  var flip = facingLeft ? -1 : 1;
+  var g = '<g opacity="' + op + '">';
+  
+  // Stick figure body (white, stroke-width 9)
+  var headY = y - 240;
+  var neckY = y - 190;
+  var hipY  = y - 100;
+  var footY = y;
+  
+  // Head
+  g += dot(x, headY, 24, WHITE);
+  // Torso
+  g += line(x, neckY, x, hipY, WHITE, 9);
+  // Legs (walking stride)
+  g += line(x, hipY, x - 25 * flip, footY, WHITE, 9);
+  g += line(x, hipY, x + 30 * flip, footY, WHITE, 9);
+  // Arms pushing cart handle
+  var handX = x + 55 * flip;
+  g += line(x, neckY + 15, handX, hipY - 20, WHITE, 9);
+  
+  // Shopping Cart basket position ahead of figure
+  var cartX = x + 110 * flip;
+  var cartY = hipY - 10;
+  
+  // Cart basket wireframe box
+  g += '<rect x="' + (cartX - 45) + '" y="' + (cartY - 55) + '" width="90" height="70" rx="8" fill="none" stroke="' + WHITE + '" stroke-width="7"/>';
+  // Cart wheels
+  g += dot(cartX - 30, cartY + 25, 10, WHITE);
+  g += dot(cartX + 30, cartY + 25, 10, WHITE);
+  // Cart front leg/handle attachment
+  g += line(cartX - 45, cartY - 20, cartX - 65, cartY - 45, WHITE, 6); // handle bar up to hands
+  
+  // Accumulated coral items in cart
+  var itemColors = [CORAL, CORAL, CORAL, CORAL, CORAL, CORAL];
+  for (var i = 0; i < numItems; i++) {
+    var ix = cartX - 25 + (i % 3) * 24;
+    var iy = cartY - 15 - Math.floor(i / 3) * 22;
+    g += '<rect x="' + (ix - 10) + '" y="' + (iy - 10) + '" width="20" height="20" rx="4" fill="' + itemColors[i] + '" opacity="0.95"/>';
+  }
+  
+  // Milk carton (amber)
+  if (hasMilk) {
+    var mx = cartX + 15;
+    var my = cartY - 35;
+    g += '<rect x="' + (mx - 10) + '" y="' + (my - 14) + '" width="22" height="32" rx="4" fill="' + AMBER + '" opacity="0.98"/>';
+    // cap
+    g += '<rect x="' + (mx - 4) + '" y="' + (my - 20) + '" width="8" height="6" rx="2" fill="' + WHITE + '"/>';
+  }
+  
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU / NEED */
+function scene1(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  // Store entrance sliding glass doors frame (Signal Blue outline)
+  s += rrectStroke(CX, (TOP + BOT)/2, 920, BOT - TOP - 100, 32, BLUE, 6, 0.6);
+  s += line(CX, TOP + 80, CX, BOT - 80, BLUE, 4, 0.4);
+  
+  // Floor guide line
+  s += line(120, BOT - 120, 960, BOT - 120, WHITE, 4, 0.3);
+  
+  // Blank shopping list icon floating in air
+  var listAnim = smooth(ramp(u, 0.1, 0.4));
+  var listAlpha = smooth(ramp(u, 0.1, 0.3)) * (1 - smooth(ramp(u, 0.85, 1.0)));
+  if (listAlpha > 0.01) {
+    var lx = 320, ly = 700;
+    s += '<g opacity="' + listAlpha + '">';
+    s += '<rect x="' + (lx - 50) + '" y="' + (ly - 70) + '" width="100" height="140" rx="10" fill="none" stroke="' + AMBER + '" stroke-width="6"/>';
+    s += line(lx - 25, ly - 30, lx + 25, ly - 30, AMBER, 5);
+    s += line(lx - 25, ly + 10, lx + 25, ly + 10, AMBER, 5);
+    s += line(lx - 25, ly + 50, lx + 5,  ly + 50, AMBER, 5);
+    s += '</g>';
+  }
+  
+  // Stick figure enters from left sliding doors
+  var figX = lerp(240, 520, smooth(ramp(u, 0.15, 0.75)));
+  var figY = BOT - 120;
+  s += heroFigureWithCart(figX, figY, 0, false, 1, false);
+  
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO */
+function scene2(u) {
+  var s = '';
+  // Camera pans right tracking figure
+  var camX = lerp(0, 300, smooth(ramp(u, 0.1, 0.9)));
+  s += '<g ' + camera(1.0, -camX, 0) + '>';
+  
+  // Store perimeter walls and aisle header
+  s += rrectStroke(CX, (TOP + BOT)/2, 1600, BOT - TOP - 100, 32, BLUE, 6, 0.5);
+  s += line(120, BOT - 120, 1500, BOT - 120, WHITE, 4, 0.3);
+  
+  // Straight path arrow on floor
+  for (var i = 0; i < 5; i++) {
+    var ax = 400 + i * 220;
+    s += pathTag("M " + ax + " " + (BOT - 160) + " L " + (ax + 40) + " " + (BOT - 160) + " M " + (ax + 20) + " " + (BOT - 180) + " L " + (ax + 40) + " " + (BOT - 160) + " L " + (ax + 20) + " " + (BOT - 140), AMBER, 4, 0.4);
+  }
+  
+  // Figure marches briskly rightward
+  var figX = lerp(520, 1100, smooth(ramp(u, 0.1, 0.9)));
+  var figY = BOT - 120;
+  s += heroFigureWithCart(figX, figY, 0, false, 1, false);
+  
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH */
+function scene3(u) {
+  var s = '';
+  // Camera tilts up to reveal towering maze of shelves
+  var tiltY = lerp(0, -320, smooth(ramp(u, 0.15, 0.6)));
+  s += '<g ' + camera(1.0, -300, tiltY) + '>';
+  
+  // Towering shelves blocking forward path (Blue)
+  var shelfY = BOT - 600;
+  s += rrect(1100, shelfY, 120, 900, 16, BLUE, 0.85);
+  // Shelf brackets / sale signs
+  for (var sh = 0; sh < 6; sh++) {
+    s += line(1040, shelfY - 400 + sh * 140, 1160, shelfY - 400 + sh * 140, WHITE, 4, 0.7);
+    // Sale item indicators (coral red impulse boxes on shelves)
+    s += '<rect x="1060" y="' + (shelfY - 380 + sh * 140) + '" width="30" height="30" rx="6" fill="' + CORAL + '" opacity="0.9"/>';
+    s += '<rect x="1100" y="' + (shelfY - 380 + sh * 140) + '" width="30" height="30" rx="6" fill="' + CORAL + '" opacity="0.9"/>';
+  }
+  
+  // Maze corridors / turning walls
+  s += rrect(750, BOT - 900, 500, 100, 12, BLUE, 0.8);
+  s += rrect(1400, BOT - 900, 400, 100, 12, BLUE, 0.8);
+  
+  // Figure stops and turns upward (facing left/up maze path)
+  var figProgress = smooth(ramp(u, 0.1, 0.8));
+  var figX = lerp(1000, 800, figProgress);
+  var figY = lerp(BOT - 120, BOT - 750, figProgress);
+  var facingLeft = figProgress > 0.5;
+  
+  // As figure navigates maze, first 2 coral items drop into cart
+  var numItemsInCart = figProgress > 0.4 ? 2 : 0;
+  
+  s += heroFigureWithCart(figX, figY, numItemsInCart, false, 1, facingLeft);
+  
+  // Floating question mark / dead end alert above
+  var alertAlpha = pulse(u, 0.45, 0.25);
+  if (alertAlpha > 0.05) {
+    s += ring(1050, BOT - 550, 50, CORAL, 6, alertAlpha);
+    s += line(1050, BOT - 575, 1050, BOT - 545, CORAL, 6, alertAlpha);
+    s += dot(1050, BOT - 525, 5, CORAL, alertAlpha);
+  }
+  
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND */
+function scene4(u) {
+  var s = '';
+  // Camera zooms out to top-down isometric blueprint view
+  var zoom = lerp(1.0, 0.62, smooth(ramp(u, 0.1, 0.5)));
+  s += '<g ' + camera(zoom, 0, 150) + '>';
+  
+  // Architectural blueprint grid background
+  for (var gx = 100; gx < 1800; gx += 120) {
+    s += line(gx, TOP - 200, gx, BOT + 200, BLUE, 1, 0.15);
+  }
+  for (var gy = TOP - 100; gy < BOT + 200; gy += 120) {
+    s += line(0, gy, 1200, gy, BLUE, 1, 0.15);
+  }
+  
+  // Floorplan serpentine corridor layout in Signal Blue
+  var blueprintAlpha = smooth(ramp(u, 0.05, 0.3));
+  s += '<g opacity="' + (0.3 + 0.5 * blueprintAlpha) + '">';
+  // Perimeter walls
+  s += rrectStroke(CX, 960, 900, 1300, 36, BLUE, 8);
+  // Interior serpentine aisle partitions
+  s += rrect(CX - 150, 750, 380, 80, 16, BLUE, 0.9);
+  s += rrect(CX + 150, 1050, 380, 80, 16, BLUE, 0.9);
+  s += rrect(CX - 150, 1350, 380, 80, 16, BLUE, 0.9);
+  
+  // Forced customer serpentine path glowing amber
+  var pathD = "M 240 1550 L 780 1550 Q 880 1550 880 1450 L 880 1250 Q 880 1150 780 1150 L 300 1150 Q 200 1150 200 1050 L 200 850 Q 200 750 300 750 L 780 750 Q 880 750 880 650 L 880 450";
+  s += pathTag(pathD, AMBER, 8, 0.85);
+  s += '</g>';
+  
+  // Flashing impulse product hotspots along corridor
+  var pulseAlpha = 0.5 + 0.5 * Math.sin(u * Math.PI * 6);
+  s += dot(CX - 150, 1200, 24, CORAL, pulseAlpha);
+  s += dot(CX + 150, 900, 24, CORAL, pulseAlpha);
+  s += dot(CX - 150, 600, 24, CORAL, pulseAlpha);
+  
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE */
+function scene5(u) {
+  var s = '';
+  // Camera zooms back to side profile focusing on heavy overflowing cart
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  // Rear store wall (Milk section at the very back)
+  s += rrect(CX, TOP + 180, 960, 240, 20, BLUE, 0.85);
+  // Milk sign / shelf highlight
+  s += '<rect x="' + (CX - 220) + '" y="' + (TOP + 110) + '" width="440" height="140" rx="12" fill="none" stroke="' + AMBER + '" stroke-width="6"/>';
+  // Amber milk cartons lined up on rear shelf
+  for (var m = 0; m < 5; m++) {
+    s += '<rect x="' + (CX - 170 + m * 85) + '" y="' + (TOP + 130) + '" width="50" height="100" rx="8" fill="' + AMBER + '" opacity="0.95"/>';
+  }
+  
+  // Figure arrives at rear wall with heavy cart (now overflowing with 6 coral items)
+  var arriveProg = smooth(ramp(u, 0.05, 0.4));
+  var figX = lerp(300, 620, arriveProg);
+  var figY = BOT - 200;
+  
+  // As figure reaches shelf (u > 0.45), grab milk carton into cart
+  var hasMilk = u > 0.5;
+  var numItems = 6; // cart is full of unplanned items!
+  
+  s += heroFigureWithCart(figX, figY, numItems, hasMilk, 1, false);
+  
+  // Heavy basket strain indicator / glow
+  if (u > 0.5) {
+    s += ring(figX + 110, figY - 110, 65, CORAL, 4, 0.6);
+  }
+  
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN / CHANGE */
+function scene6(u) {
+  var s = '';
+  // Camera pulls back to full store overview callback to entrance
+  var camZoom = lerp(1.0, 0.9, smooth(ramp(u, 0.0, 1.0)));
+  s += '<g ' + camera(camZoom, 0, 0) + '>';
+  
+  // Ghost floor map in background
+  s += rrectStroke(CX, (TOP + BOT)/2, 920, BOT - TOP - 100, 32, BLUE, 4, 0.25);
+  
+  // Straight bypass exit path / exit doors at bottom
+  s += line(CX, TOP + 200, CX, BOT - 150, AMBER, 6, 0.6);
+  s += rrectStroke(CX, BOT - 120, 240, 80, 16, BLUE, 6, 0.8);
+  
+  // Figure walking back out through straight bypass lane
+  var exitProgress = smooth(ramp(u, 0.1, 0.9));
+  var figX = CX;
+  var figY = lerp(BOT - 300, TOP + 400, exitProgress);
+  
+  // Cart still loaded with coral items and amber milk
+  s += heroFigureWithCart(figX, figY, 6, true, 1, false);
+  
+  // Final callback pulse ring at entrance
+  var finalPulse = pulse(u, 0.85, 0.15);
+  if (finalPulse > 0.01) {
+    s += ring(CX, BOT - 120, 120 + finalPulse * 80, AMBER, 4, finalPulse);
+  }
+  
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

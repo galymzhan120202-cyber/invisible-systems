@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Software Updates Take So Long</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> system / unpacking / gears
+var AMBER = "#F2A93B";              // warm amber  -> user / progress bar
+var CORAL = "#FF5B5B";              // coral red   -> naive bandwidth / bottleneck
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape helpers ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* stick figure helper */
+function stickFigure(x, y, pose, col, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // head
+  g += dot(x, y - 120, 26, col);
+  // body
+  g += line(x, y - 94, x, y + 10, col, 8);
+  
+  if (pose === 'tap') {
+    // right arm reaching forward/up to press screen
+    g += line(x, y - 60, x + 55, y - 75, col, 8);
+    // left arm down
+    g += line(x, y - 60, x - 40, y - 10, col, 8);
+    // legs
+    g += line(x, y + 10, x - 25, y + 110, col, 8);
+    g += line(x, y + 10, x + 25, y + 110, col, 8);
+  } else if (pose === 'cross') {
+    // arms crossed
+    g += line(x, y - 70, x + 35, y - 45, col, 8);
+    g += line(x, y - 70, x - 35, y - 45, col, 8);
+    // legs
+    g += line(x, y + 10, x - 20, y + 110, col, 8);
+    g += line(x, y + 10, x + 20, y + 110, col, 8);
+  } else if (pose === 'point') {
+    // right arm pointing right
+    g += line(x, y - 65, x + 70, y - 65, col, 8);
+    g += line(x, y - 65, x - 35, y - 15, col, 8);
+    g += line(x, y + 10, x - 25, y + 110, col, 8);
+    g += line(x, y + 10, x + 25, y + 110, col, 8);
+  } else if (pose === 'watch') {
+    // arms resting at side
+    g += line(x, y - 65, x - 30, y - 10, col, 8);
+    g += line(x, y - 65, x + 30, y - 10, col, 8);
+    g += line(x, y + 10, x - 25, y + 110, col, 8);
+    g += line(x, y + 10, x + 25, y + 110, col, 8);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* persistent data block hero element framework */
+function heroBlockShape(x, y, w, h, col, sw, op) {
+  return rrectStroke(x, y, w, h, 16, col, sw, op);
+}
+
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED — device screen & fast amber bar shooting across */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.05, smooth(u * 0.8));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  
+  // Background device outline (a large tall tablet/phone frame)
+  s += rrectStroke(CX, CY - 40, 680, 1100, 48, WHITE, 6, 0.25);
+  
+  // Stick figure user tapping
+  s += stickFigure(CX - 180, CY + 320, 'tap', WHITE, 0.9);
+  
+  // Floating screen button to tap
+  var btnAlpha = u < 0.25 ? 1 : Math.max(0.2, 1 - (u - 0.25) * 4);
+  s += rrect(CX + 120, CY + 240, 200, 70, 20, AMBER, btnAlpha);
+  
+  // Progress container and bar
+  var barY = CY - 180;
+  var barW = 540;
+  s += rrectStroke(CX, barY, barW, 52, 26, WHITE, 4, 0.8);
+  
+  // Amber progress bar shooting across quickly then freezing near middle
+  var fillProgress = smooth(clamp(u / 0.35, 0, 1)) * 0.58; // freezes at 58%
+  var currentFillW = barW * fillProgress;
+  if (currentFillW > 10) {
+    s += '<rect x="' + (CX - barW / 2 + 6) + '" y="' + (barY - 20) + '" width="' + (currentFillW - 12) + '" height="40" rx="20" fill="' + AMBER + '" opacity="0.9"/>';
+  }
+  
+  // Hero block transforming indicator above
+  s += heroBlockShape(CX, CY - 480, 360, 120, AMBER, 4, 0.85);
+  s += rrect(CX - 120, CY - 480, 100, 80, 12, AMBER, 0.5);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO — frozen bar, rotating clock icon, questioning stick figure */
+function scene2(u) {
+  var s = '';
+  var shake = Math.sin(u * 30) * 2 * pulse(u, 0.2, 0.2);
+  s += '<g ' + camera(1.0, shake, 0) + '>';
+  
+  s += rrectStroke(CX, CY - 40, 680, 1100, 48, WHITE, 6, 0.25);
+  
+  // Stick figure crossing arms / questioning
+  s += stickFigure(CX - 120, CY + 320, 'cross', WHITE, 0.9);
+  
+  // Frozen amber progress bar at ~58%
+  var barY = CY - 180;
+  var barW = 540;
+  s += rrectStroke(CX, barY, barW, 52, 26, WHITE, 4, 0.8);
+  var frozenW = barW * 0.58;
+  s += '<rect x="' + (CX - barW / 2 + 6) + '" y="' + (barY - 20) + '" width="' + (frozenW - 12) + '" height="40" rx="20" fill="' + AMBER + '" opacity="0.9"/>';
+  
+  // Rotating clock icon next to the frozen bar
+  var clockX = CX + 240, clockY = barY;
+  s += ring(clockX, clockY, 40, WHITE, 4, 0.85);
+  var angle = u * Math.PI * 4; // rotates twice during scene
+  s += line(clockX, clockY, clockX + Math.sin(angle) * 26, clockY - Math.cos(angle) * 26, AMBER, 4);
+  s += line(clockX, clockY, clockX + Math.sin(angle * 0.5) * 16, clockY + Math.cos(angle * 0.5) * 16, WHITE, 4);
+  
+  // Hero block morphing: splitting into two parallel stalled segments
+  s += heroBlockShape(CX - 60, CY - 480, 220, 110, AMBER, 4, 0.7);
+  s += heroBlockShape(CX + 80, CY - 430, 180, 90, CORAL, 4, 0.7);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH (Naive) — coral red Wi-Fi signal & distant cloud packets */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  // Stick figure pointing at Wi-Fi icon
+  s += stickFigure(CX - 220, CY + 320, 'point', WHITE, 0.9);
+  
+  // Wi-Fi signal icon glowing in CORAL red at top
+  var wifiX = CX + 120, wifiY = CY - 220;
+  for (var i = 1; i <= 3; i++) {
+    var r = i * 65;
+    var op = 0.3 + 0.3 * Math.sin(u * Math.PI * 6 + i);
+    s += '<path d="M ' + (wifiX - r) + ' ' + (wifiY - r * 0.6) + ' A ' + r + ' ' + r + ' 0 0 1 ' + (wifiX + r) + ' ' + (wifiY - r * 0.6) + '" fill="none" stroke="' + CORAL + '" stroke-width="8" opacity="' + op + '"/>';
+  }
+  s += dot(wifiX, wifiY, 16, CORAL, 0.95);
+  
+  // Long data pipe streaming packets from distant cloud down to device
+  s += line(wifiX, wifiY + 40, wifiX, CY + 180, CORAL, 6, 0.4);
+  for (var p = 0; p < 5; p++) {
+    var py = wifiY + 60 + ((u * 850 + p * 180) % 650);
+    s += rrect(wifiX, py, 40, 24, 6, CORAL, 0.85);
+  }
+  
+  // Hero block morphing: elongated coral red streaming packet block
+  s += heroBlockShape(CX, CY - 500, 480, 100, CORAL, 5, 0.85);
+  s += line(CX - 200, CY - 500, CX + 200, CY - 500, WHITE, 3, 0.5);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND — storage drive multi-layered grid unpacking blocks */
+function scene4(u) {
+  var s = '';
+  // Smooth zoom/pan down into drive interior
+  s += '<g ' + camera(1.06, 0, 0) + '>';
+  
+  // Large storage drive outline at center
+  var driveX = CX, driveY = CY - 40;
+  s += rrectStroke(driveX, driveY, 720, 950, 40, BLUE, 6, 0.8);
+  
+  // Multi-layered unpacking grid (signal blue)
+  var gridProgress = smooth(clamp(u / 0.7, 0, 1));
+  var cols = 4, rows = 4;
+  var startX = driveX - 240, startY = driveY - 320;
+  var stepX = 160, stepY = 180;
+  
+  for (var r = 0; r < rows; r++) {
+    for (var c = 0; c < cols; c++) {
+      var bx = startX + c * stepX + (r % 2) * gridProgress * 20;
+      var by = startY + r * stepY;
+      var bsz = lerp(40, 110, gridProgress);
+      s += rrectStroke(bx, by, bsz, bsz * 0.7, 12, BLUE, 3, 0.65);
+      if ((r + c) % 2 === 0) {
+        s += dot(bx, by, 8, BLUE, 0.8);
+      }
+    }
+  }
+  
+  // Hero block morphing: splitting into structured nested drive grid blocks
+  s += heroBlockShape(CX, CY - 750, 600, 90, BLUE, 5, 0.9);
+  
+  // Stick figure watching intently from bottom
+  s += stickFigure(CX, CY + 750, 'watch', WHITE, 0.85);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE — overlapping red and blue gears grinding inside the drive grid */
+function scene5(u) {
+  var s = '';
+  // Camera tightens on friction point
+  s += '<g ' + camera(1.15, 0, 40) + '>';
+  
+  // Storage drive frame enclosing the gears
+  s += rrectStroke(CX, CY - 80, 760, 840, 36, BLUE, 4, 0.4);
+  
+  // Overlapping gears (Blue system gear vs Coral bottleneck gear)
+  var gear1X = CX - 140, gear1Y = CY - 100;
+  var gear2X = CX + 140, gear2Y = CY - 100;
+  
+  var rot1 = u * Math.PI * 6;
+  var rot2 = -u * Math.PI * 6;
+  
+  // Gear 1 (Signal Blue)
+  s += ring(gear1X, gear1Y, 180, BLUE, 16, 0.85);
+  for (var i = 0; i < 8; i++) {
+    var a = rot1 + i * (Math.PI / 4);
+    s += line(gear1X + Math.cos(a) * 140, gear1Y + Math.sin(a) * 140, gear1X + Math.cos(a) * 210, gear1Y + Math.sin(a) * 210, BLUE, 14);
+  }
+  
+  // Gear 2 (Coral Red - grinding friction point)
+  s += ring(gear2X, gear2Y, 180, CORAL, 16, 0.85);
+  for (var j = 0; j < 8; j++) {
+    var b = rot2 + j * (Math.PI / 4);
+    s += line(gear2X + Math.cos(b) * 140, gear2Y + Math.sin(b) * 140, gear2X + Math.cos(b) * 210, gear2Y + Math.sin(b) * 210, CORAL, 14);
+  }
+  
+  // Friction sparks / bottleneck flashes at intersection point
+  var sparkX = CX, sparkY = CY - 100;
+  for (var sp = 0; sp < 6; sp++) {
+    var sa = u * 25 + sp * (Math.PI / 3);
+    var dist = 30 + (sp % 3) * 25;
+    s += dot(sparkX + Math.cos(sa) * dist, sparkY + Math.sin(sa) * dist, 7, CORAL, 0.9);
+  }
+  
+  // Hero block morphing: compressed interlocking gear block representation
+  s += heroBlockShape(CX, CY - 620, 520, 80, CORAL, 5, 0.9);
+  
+  // Stick figure watching closely
+  s += stickFigure(CX, CY + 700, 'watch', WHITE, 0.8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE — smooth completion, signal blue progress bar pulsing */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  // Full tablet view restored
+  s += rrectStroke(CX, CY - 40, 680, 1100, 48, WHITE, 6, 0.3);
+  
+  // Stick figure standing calmly
+  s += stickFigure(CX - 120, CY + 320, 'watch', WHITE, 0.9);
+  
+  // Progress bar filling smoothly to 100% in signal blue
+  var barY = CY - 180;
+  var barW = 540;
+  s += rrectStroke(CX, barY, barW, 52, 26, WHITE, 4, 0.9);
+  
+  var completeProgress = smooth(clamp(u / 0.6, 0, 1));
+  var finalW = barW * completeProgress;
+  if (finalW > 10) {
+    s += '<rect x="' + (CX - barW / 2 + 6) + '" y="' + (barY - 20) + '" width="' + (finalW - 12) + '" height="40" rx="20" fill="' + BLUE + '" opacity="0.95"/>';
+  }
+  
+  // Calm synchronized ticks / completion checkmark glyph
+  if (completeProgress >= 0.98) {
+    var checkPulse = 1 + 0.1 * Math.sin(u * Math.PI * 4);
+    s += '<circle cx="' + (CX + 240) + '" cy="' + barY + '" r="32" fill="' + BLUE + '" opacity="0.9"/>';
+    s += pathTag("M " + (CX + 222) + " " + barY + " L " + (CX + 234) + " " + (barY + 12) + " L " + (CX + 262) + " " + (barY - 14), WHITE, 6, 1);
+  }
+  
+  // Hero block final form: clean unified signal blue complete block
+  s += heroBlockShape(CX, CY - 480, 520, 100, BLUE, 5, 0.95);
+  s += '<rect x="' + (CX - 240) + '" y="' + (CY - 515) + '" width="480" height="70" rx="14" fill="' + BLUE + '" opacity="0.3"/>';
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

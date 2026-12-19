@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You tap update on your device, expecting it to finish in seconds just like downloading a song, but the progress bar immediately freezes.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "You watch the loader stall midway through, wondering if your connection dropped or if the entire system has completely crashed.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You assume the delay is just slow internet speed bringing in massive blocks of new data from a distant server.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "The hidden mechanism reveals that unpacking requires your storage drive to simultaneously read old files, patch them, and write new duplicates.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "The cost of this safety check is a massive bottleneck in storage drive read and write operations rather than network speed.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Next time a progress bar crawls at the end, you see the invisible disk sorting happening beneath the screen.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You walk into the grocery store for just one simple thing: a cold bottle of milk for your morning coffee.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "You head straight toward where you expect it to be, expecting a quick trip in and out through the front doors.",
+    "rate": "+5%",
+    "start": 10.2
+  },
+  {
+    "id": "scene-03",
+    "text": "Instead, the dairy aisle is missing, forcing you deeper into the maze past towering shelves of snacks and sale signs.",
+    "rate": "+5%",
+    "start": 20.1
+  },
+  {
+    "id": "scene-04",
+    "text": "This is intentional architecture designed to place every profitable impulse item directly in your line of sight.",
+    "rate": "+5%",
+    "start": 30.0
+  },
+  {
+    "id": "scene-05",
+    "text": "By the time you finally reach the milk at the very back, your basket is already heavy with things you never planned to buy.",
+    "rate": "+5%",
+    "start": 39.9
+  },
+  {
+    "id": "scene-06",
+    "text": "Next time you grab your morning dairy, watch your path bend past the displays that built the store's entire profit.",
+    "rate": "+5%",
+    "start": 49.8
+  }
+]

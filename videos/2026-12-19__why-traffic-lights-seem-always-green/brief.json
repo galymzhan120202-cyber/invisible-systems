@@ -1,0 +1,15 @@
+{
+  "id": "why-traffic-lights-seem-always-green",
+  "slug": "2026-12-19__why-traffic-lights-seem-always-green",
+  "title_working": "Why Traffic Lights Seem Always Green",
+  "system": "confirmation bias & negative recall of red lights",
+  "cluster": "traffic-and-crowds",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-19T11:54:41+00:00",
+  "produced_at": "2026-12-19T11:56:23+00:00",
+  "verify": "PASS",
+  "takeaway": "You only notice traffic lights when they stop you, creating the illusion they turn red just for you.",
+  "animation_source": "llm"
+}
