@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Your Flight Was Overbooked on Purpose</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#4C86F0";  // signal blue -> probability engine
+var AMBER = "#F2A93B";  // warm amber -> passenger desires / empty seats
+var CORAL = "#FF5B5B";  // coral red -> naive assumptions / miscalculations
+
+var DUR = 60;
+window.__duration = DUR;
+
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Stick figure helper */
+function person(x, y, col, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += dot(x, y - 65, 18, col);                        // head
+  g += line(x, y - 47, x, y + 10, col, 8);             // torso
+  g += line(x, y - 30, x - 24, y - 10, col, 7);        // left arm
+  g += line(x, y - 30, x + 24, y - 10, col, 7);        // right arm
+  g += line(x, y + 10, x - 18, y + 70, col, 8);        // left leg
+  g += line(x, y + 10, x + 18, y + 70, col, 8);        // right leg
+  g += '</g>';
+  return g;
+}
+
+/* Airplane seat unit */
+function seat(x, y, col, filled, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += rrectStroke(x, y, 76, 88, 16, col, 8);                                  // seat back
+  g += rrectStroke(x, y + 40, 84, 28, 10, col, 8);                             // cushion
+  if (filled) {
+    g += rrect(x, y + 5, 56, 64, 12, col, 0.35);                               // occupant block
+  }
+  g += '</g>';
+  return g;
+}
+
+/* Persistent Hero Element: Aircraft seat row that transforms through scenes */
+function heroRow(mode, u, scale, ty) {
+  var s = '';
+  var startY = 1000 + ty;
+  
+  if (mode === 1 || mode === 2) {
+    // Row of passenger seats
+    for (var i = 0; i < 5; i++) {
+      var sx = CX - 320 + i * 160;
+      var isFilled = (i !== 2 && i !== 4); // some empty seats
+      var col = (isFilled ? WHITE : AMBER);
+      s += seat(sx, startY, col, isFilled, 0.95);
+    }
+  } else if (mode === 3) {
+    // Seats with coral-red question marks overhead
+    for (var j = 0; j < 5; j++) {
+      var sx = CX - 320 + j * 160;
+      var empty = (j === 2 || j === 4);
+      s += seat(sx, startY, empty ? CORAL : WHITE, !empty, 0.95);
+      if (empty) {
+        s += ring(sx, startY - 110, 32, CORAL, 6, 0.9);
+        s += line(sx, startY - 120, sx, startY - 100, CORAL, 6);
+        s += dot(sx, startY - 90, 4, CORAL);
+      }
+    }
+  } else if (mode === 4 || mode === 5) {
+    // Transforming into signal-blue bell curve / bars
+    var nBars = 9;
+    var maxH = 500;
+    for (var k = 0; k < nBars; k++) {
+      var bx = CX - 360 + k * 90;
+      // bell curve distribution formula
+      var norm = (k - 4) / 2.0;
+      var hFactor = Math.exp(-norm * norm);
+      var bh = Math.max(60, hFactor * maxH);
+      if (mode === 5) {
+        bh += Math.sin(k + u * 6) * 40; // overflow fluctuation
+      }
+      s += rrect(bx, startY + 40 - bh / 2, 70, bh, 14, BLUE, 0.85);
+      s += line(bx, startY + 40 - bh / 2 - 20, bx, startY + 40 - bh / 2, WHITE, 4, 0.6);
+    }
+  } else if (mode === 6) {
+    // Dual blue-amber harmony row returning to seats
+    var morph = smooth(u);
+    for (var m = 0; m < 5; m++) {
+      var sx = CX - 320 + m * 160;
+      var col = (m % 2 === 0) ? AMBER : BLUE;
+      s += seat(sx, startY, col, true, 0.95);
+    }
+  }
+  return s;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* ================= SCENES ================= */
+
+/* SCENE 1 (0-10s): 1 YOU + 2 NEED — Jet bridge & walking passenger */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.02, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  
+  // Jet bridge perspective lines
+  for (var i = -4; i <= 4; i++) {
+    s += line(CX + i * 140, TOP, CX + i * 280, BOT, WHITE, 2, 0.15);
+  }
+  s += rrectStroke(CX, (TOP + BOT) / 2, 800, BOT - TOP - 100, 40, WHITE, 6, 0.4);
+
+  // Walking stick figure passenger holding ticket
+  var walkX = lerp(200, CX - 80, smooth(u * 0.9));
+  var bob = Math.sin(u * Math.PI * 8) * 8;
+  s += person(walkX, 1100 + bob, WHITE, 1);
+  
+  // Ticket icon in hand
+  s += rrect(walkX + 30, 1050 + bob, 40, 26, 6, AMBER, 0.95);
+  s += line(walkX + 15, 1050 + bob, walkX + 45, 1050 + bob, WHITE, 3);
+
+  // Hero row waiting ahead
+  s += heroRow(1, u, 1, 150);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): 3 GO — Sliding into row, empty seats remain */
+function scene2(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  // Cabin interior walls
+  s += rrectStroke(CX, (TOP + BOT) / 2, 920, BOT - TOP - 80, 50, WHITE, 8, 0.5);
+  
+  // Seated passenger in row
+  var sitX = CX - 160;
+  s += person(sitX, 1100, WHITE, 1);
+  s += rrect(sitX, 1030, 60, 36, 8, AMBER, 0.95); // ticket / phone
+
+  // Hero seats with amber empty outlines pulsing softly
+  var pulseVal = 0.6 + 0.3 * Math.sin(u * Math.PI * 4);
+  s += heroRow(2, u, 1, 150);
+  
+  // Boarding door swinging shut on the right
+  var doorAngle = lerp(0, 70, smooth(ramp(u, 0.6, 0.9)));
+  s += '<g transform="translate(880, 960) rotate(' + doorAngle + ')">';
+  s += rrect(0, 0, 30, 700, 10, WHITE, 0.8);
+  s += '</g>';
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): 4 SEARCH — Coral-red question marks over empty seats */
+function scene3(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.08, smooth(u));
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+  
+  s += rrectStroke(CX, (TOP + BOT) / 2, 920, BOT - TOP - 80, 50, WHITE, 8, 0.3);
+  s += person(CX - 160, 1100, WHITE, 1);
+  
+  // Head scratching motion
+  var scratch = Math.sin(u * Math.PI * 12) * 15;
+  s += line(CX - 160, 1053, CX - 130 + scratch, 1020, WHITE, 7);
+
+  // Hero seats featuring coral red question marks
+  s += heroRow(3, u, 1, 150);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): 5 FIND — Morphing into signal-blue probability bell curve */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  s += rrectStroke(CX, (TOP + BOT) / 2, 920, BOT - TOP - 80, 50, BLUE, 6, 0.3);
+  
+  // Transition wipe effect
+  var wipe = smooth(ramp(u, 0.1, 0.5));
+  
+  // Hero row morphs into signal-blue probability data bars
+  s += heroRow(4, u, 1, 100);
+
+  // Statistical trend line overlay
+  var pathD = "M " + (CX - 360) + " 1200";
+  for (var i = 0; i < 9; i++) {
+    var px = CX - 360 + i * 90;
+    var norm = (i - 4) / 2.0;
+    var py = 1150 - Math.exp(-norm * norm) * 350;
+    pathD += " L " + px + " " + py;
+  }
+  s += pathTag(pathD, WHITE, 6, 0.9 * wipe);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): 6 TAKE — Overflowing ticket container & vertical drop motion */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  s += heroRow(5, u, 1, 50);
+
+  // Red container at the bottom overflowing with tickets
+  var contY = 1500;
+  s += rrectStroke(CX, contY, 500, 220, 20, CORAL, 8, 0.9);
+  
+  var dropProg = (u * 4) % 1;
+  var dropY = lerp(800, contY - 60, dropProg);
+  s += rrect(CX + Math.sin(u * 10) * 120, dropY, 50, 32, 6, AMBER, 0.9);
+  
+  // Pulsing drop indicator rings
+  s += ring(CX, contY, 80 + Math.sin(u * Math.PI * 6) * 20, CORAL, 4, 0.7);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): 7 RETURN + 8 CHANGE — Zoom out to cabin/curve harmony */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(1.08, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  
+  s += rrectStroke(CX, (TOP + BOT) / 2, 920, BOT - TOP - 80, 50, WHITE, 8, 0.4);
+  
+  // Hero row returns in dual blue-amber harmony
+  s += heroRow(6, u, 1, 150);
+
+  // Satisfied passenger nodding next to the graph
+  s += person(CX + 280, 1100, WHITE, 1);
+  var nod = Math.sin(u * Math.PI * 4) * 6;
+  s += dot(CX + 280, 1035 + nod, 18, WHITE); // nodding head
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

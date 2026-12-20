@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Grocery Carts Come in Different Sizes</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+var LX = 372, RX = 708;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> retail system / giant cart
+var AMBER = "#F2A93B";              // warm amber -> customer desire / basket
+var CORAL = "#FF5B5B";              // coral red -> cognitive friction / emptiness trap
+
+var DUR = 60;
+window.__duration = DUR;
+window.__ready = false;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Stick figure helper */
+function stickFigure(x, y, col, pose, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += dot(x, y - 130, 22, col); // head
+  g += line(x, y - 108, x, y - 30, col, 8); // spine
+  if (pose === 'walk') {
+    g += line(x, y - 80, x - 35, y - 30, col, 7); // left arm
+    g += line(x, y - 80, x + 35, y - 40, col, 7); // right arm holding basket
+    g += line(x, y - 30, x - 25, y + 40, col, 7); // left leg
+    g += line(x, y - 30, x + 25, y + 40, col, 7); // right leg
+  } else if (pose === 'heavy') {
+    g += line(x, y - 80, x - 25, y - 40, col, 7);
+    g += line(x, y - 80, x + 40, y - 10, col, 7); // arm sagging low
+    g += line(x, y - 30, x - 20, y + 40, col, 7);
+    g += line(x, y - 30, x + 30, y + 40, col, 7);
+  } else if (pose === 'point') {
+    g += line(x, y - 80, x - 35, y - 50, col, 7);
+    g += line(x, y - 80, x + 50, y - 90, col, 7); // pointing up
+    g += line(x, y - 30, x - 25, y + 40, col, 7);
+    g += line(x, y - 30, x + 25, y + 40, col, 7);
+  } else {
+    // stand
+    g += line(x, y - 80, x - 30, y - 30, col, 7);
+    g += line(x, y - 80, x + 30, y - 30, col, 7);
+    g += line(x, y - 30, x - 20, y + 40, col, 7);
+    g += line(x, y - 30, x + 20, y + 40, col, 7);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* Small handheld amber basket */
+function handheldBasket(x, y, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += rrectStroke(x, y, 90, 56, 12, AMBER, 6);
+  g += pathTag("M " + (x - 30) + " " + (y - 28) + " Q " + x + " " + (y - 70) + " " + (x + 30) + " " + (y - 28), AMBER, 6);
+  g += '</g>';
+  return g;
+}
+
+/* Item icons (milk carton, eggs, box) */
+function itemIcon(type, x, y, col, scale, op) {
+  op = (op == null ? 1 : op);
+  scale = scale || 1;
+  var g = '<g transform="translate(' + x + ' ' + y + ') scale(' + scale + ')" opacity="' + op + '">';
+  if (type === 'milk') {
+    g += rrectStroke(0, 0, 36, 54, 6, col, 4);
+    g += line(-18, -10, 18, -10, col, 4);
+  } else if (type === 'eggs') {
+    g += rrectStroke(0, 0, 50, 30, 8, col, 4);
+    g += dot(-12, 0, 4, col) + dot(0, 0, 4, col) + dot(12, 0, 4, col);
+  } else {
+    // box / cereal
+    g += rrectStroke(0, 0, 44, 52, 4, col, 4);
+    g += line(-14, -14, 14, -14, col, 3);
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+function storeAisles(op) {
+  op = op || 0.15;
+  var s = '';
+  for (var y = TOP; y < BOT; y += 200) {
+    s += line(100, y, 300, y, WHITE, 3, op);
+    s += line(780, y, 980, y, WHITE, 3, op);
+  }
+  s += line(300, TOP, 300, BOT, WHITE, 4, op);
+  s += line(780, TOP, 780, BOT, WHITE, 4, op);
+  return s;
+}
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.05, 1.0, smooth(u));
+  var figX = lerp(280, 500, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  s += storeAisles(0.18);
+  s += stickFigure(figX, 1050, WHITE, 'walk', 1);
+  s += handheldBasket(figX + 50, 1030, 1);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO */
+function scene2(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.18, smooth(ramp(u, 0.2, 0.7)));
+  s += '<g ' + camera(zoom, 120 * smooth(ramp(u, 0.2, 0.7)), -60 * smooth(ramp(u, 0.2, 0.7))) + '>';
+  s += storeAisles(0.12);
+  s += stickFigure(500, 1050, WHITE, 'heavy', 1);
+  s += handheldBasket(550, 1020, 1);
+
+  // tossing items in
+  var p1 = smooth(ramp(u, 0.1, 0.3));
+  var p2 = smooth(ramp(u, 0.3, 0.5));
+  var p3 = smooth(ramp(u, 0.5, 0.7));
+
+  if (p1 > 0) s += itemIcon('milk', lerp(550, 530, p1), lerp(850, 1010, p1), AMBER, 0.8, p1);
+  if (p2 > 0) s += itemIcon('eggs', lerp(620, 550, p2), lerp(870, 1015, p2), AMBER, 0.8, p2);
+  if (p3 > 0) s += itemIcon('box',  lerp(480, 570, p3), lerp(850, 1005, p3), AMBER, 0.8, p3);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH (Coral) */
+function scene3(u) {
+  var s = '';
+  var panY = lerp(0, 120, smooth(ramp(u, 0.2, 0.8)));
+  s += '<g ' + camera(1.0, 0, panY) + '>';
+  s += storeAisles(0.1);
+  s += stickFigure(340, 1100, WHITE, 'stand', 1);
+
+  // massive coral-red cart outline
+  var cx = 660, cy = 1040, cw = 380, ch = 480;
+  s += rrectStroke(cx, cy, cw, ch, 24, CORAL, 10, 0.9);
+  // cart handle & wheels
+  s += line(cx - cw/2, cy - ch/2, cx - cw/2 - 90, cy - ch/2 - 120, CORAL, 10);
+  s += dot(cx - 120, cy + ch/2 + 25, 30, CORAL);
+  s += dot(cx + 120, cy + ch/2 + 25, 30, CORAL);
+
+  // question mark glyph inside cart
+  s += ring(cx, cy - 40, 50, CORAL, 6, 0.6);
+  s += dot(cx, cy + 40, 12, CORAL, 0.8);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND (Blue) */
+function scene4(u) {
+  var s = '';
+  var morph = smooth(ramp(u, 0.1, 0.5));
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += storeAisles(0.15);
+  s += stickFigure(340, 1100, WHITE, 'point', 1);
+
+  var cx = 660, cy = 1040, cw = 380, ch = 480;
+  var col = morph > 0.5 ? BLUE : CORAL;
+  s += rrectStroke(cx, cy, cw, ch, 24, col, 10, 0.9);
+  s += line(cx - cw/2, cy - ch/2, cx - cw/2 - 90, cy - ch/2 - 120, col, 10);
+  s += dot(cx - 120, cy + ch/2 + 25, 30, col);
+  s += dot(cx + 120, cy + ch/2 + 25, 30, col);
+
+  // internal blue grid lines revealing mechanism
+  if (morph > 0.4) {
+    var op = (morph - 0.4) * 1.6;
+    for (var gx = cx - 140; gx <= cx + 140; gx += 70) {
+      s += line(gx, cy - ch/2 + 30, gx, cy + ch/2 - 30, BLUE, 4, op * 0.7);
+    }
+    for (var gy = cy - 180; gy <= cy + 180; gy += 70) {
+      s += line(cx - cw/2 + 30, gy, cx + cw/2 - 30, gy, BLUE, 4, op * 0.7);
+    }
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE */
+function scene5(u) {
+  var s = '';
+  var pulseVal = 0.5 + 0.5 * Math.sin(u * Math.PI * 6);
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += storeAisles(0.12);
+  s += stickFigure(340, 1100, WHITE, 'stand', 1);
+
+  var cx = 660, cy = 1040, cw = 380, ch = 480;
+  // Pulsating amber glow around cart base
+  s += rrectStroke(cx, cy, cw + 20 * pulseVal, ch + 20 * pulseVal, 28, AMBER, 4, 0.4 * pulseVal);
+  s += rrectStroke(cx, cy, cw, ch, 24, BLUE, 10, 0.9);
+  s += line(cx - cw/2, cy - ch/2, cx - cw/2 - 90, cy - ch/2 - 120, BLUE, 10);
+  s += dot(cx - 120, cy + ch/2 + 25, 30, BLUE);
+  s += dot(cx + 120, cy + ch/2 + 25, 30, BLUE);
+
+  // extra random item icons appearing in cavern
+  var dropProg = smooth(ramp(u, 0.15, 0.7));
+  if (dropProg > 0) {
+    s += itemIcon('milk', cx - 80, lerp(cy - 120, cy + 60, dropProg), AMBER, 1.2, dropProg);
+    s += itemIcon('eggs', cx + 70, lerp(cy - 80, cy + 90, dropProg), AMBER, 1.2, dropProg);
+    s += itemIcon('box',  cx - 10, lerp(cy - 160, cy + 20, dropProg), AMBER, 1.2, dropProg);
+    s += itemIcon('box',  cx + 80, lerp(cy - 200, cy - 30, dropProg), AMBER, 1.2, dropProg);
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += storeAisles(0.15);
+  // confident stick figure returning to center
+  s += stickFigure(440, 1050, WHITE, 'point', 1);
+
+  // blue cart rolling past checkout
+  var cartX = lerp(660, 800, smooth(u));
+  var cx = cartX, cy = 1040, cw = 380, ch = 480;
+  s += rrectStroke(cx, cy, cw, ch, 24, BLUE, 10, 0.9);
+  s += line(cx - cw/2, cy - ch/2, cx - cw/2 - 90, cy - ch/2 - 120, BLUE, 10);
+  s += dot(cx - 120, cy + ch/2 + 25, 30, BLUE);
+  s += dot(cx + 120, cy + ch/2 + 25, 30, BLUE);
+
+  // Checkmark glyph over cart indicating insight
+  if (u > 0.4) {
+    var checkOp = smooth(ramp(u, 0.4, 0.7));
+    s += pathTag("M " + (cx - 40) + " " + cy + " L " + (cx - 10) + " " + (cy + 40) + " L " + (cx + 60) + " " + (cy - 40), AMBER, 10, checkOp);
+  }
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  var stage = document.getElementById("stage");
+  if (stage) {
+    stage.innerHTML = SCENES[idx](u);
+  }
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+
+function boot() {
+  render(0);
+  window.__ready = true;
+}
+
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot).catch(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else {
+  boot();
+}
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

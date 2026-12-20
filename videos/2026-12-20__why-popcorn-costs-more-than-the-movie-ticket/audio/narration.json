@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You slide your card to buy a cinema ticket, expecting a steep price for two hours of epic entertainment.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "Instead, the admission fee is surprisingly low, so you grab a giant bucket of popcorn on impulse.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "At the register, the snack costs more than your seat, making you wonder how popping corn turns such a massive profit.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "Look behind the curtain: movie studios take almost every dollar from ticket sales, leaving the theater with zero profit.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "To survive, theaters treat tickets as cheap lures to get you inside, relying entirely on snack markups to pay the rent.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Next time you buy a snack, you see the real ticket price hidden right there in the butter.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

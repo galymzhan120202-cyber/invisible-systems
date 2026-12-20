@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Popcorn Costs More Than the Movie Ticket</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> cinema infrastructure / pipeline
+var AMBER = "#F2A93B";              // warm amber -> tickets / user desire
+var CORAL = "#FF5B5B";              // coral red  -> snack markup trap
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* Stick figure helper */
+function stickman(x, y, col, pose, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += dot(x, y - 110, 22, col); // head
+  g += line(x, y - 88, x, y - 20, col, 8); // torso
+  if (pose === 'slide') {
+    g += line(x, y - 65, x + 45, y - 50, col, 7); // arm sliding card
+    g += line(x, y - 20, x - 18, y + 45, col, 7); // legs standing
+    g += line(x, y - 20, x + 18, y + 45, col, 7);
+  } else if (pose === 'walk') {
+    g += line(x, y - 65, x - 25, y - 35, col, 7);
+    g += line(x, y - 20, x - 20, y + 45, col, 7);
+    g += line(x, y - 20, x + 25, y + 40, col, 7);
+  } else if (pose === 'stare') {
+    g += line(x, y - 65, x + 30, y - 75, col, 7); // pointing/holding
+    g += line(x, y - 20, x - 15, y + 45, col, 7);
+    g += line(x, y - 20, x + 15, y + 45, col, 7);
+  } else {
+    // neutral
+    g += line(x, y - 65, x - 30, y - 35, col, 7);
+    g += line(x, y - 65, x + 30, y - 35, col, 7);
+    g += line(x, y - 20, x - 16, y + 45, col, 7);
+    g += line(x, y - 20, x + 16, y + 45, col, 7);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* Hero Element morphing: Ticket -> Popcorn Bucket -> Cash Register -> Building Foundation -> Kernel */
+function heroElement(type, x, y, u, scale) {
+  scale = scale || 1;
+  var g = '<g transform="translate(' + x + ' ' + y + ') scale(' + scale + ')">';
+  if (type === 'ticket') {
+    // Amber Movie Ticket
+    g += rrect(0, 0, 240, 140, 16, AMBER, 0.95);
+    g += rrectStroke(0, 0, 210, 110, 10, '#000000', 4, 0.4);
+    g += dot(-80, 0, 14, '#000000', 0.5);
+    g += dot(80, 0, 14, '#000000', 0.5);
+  } else if (type === 'popcorn') {
+    // Giant Popcorn Bucket
+    g += '<path d="M -80 -100 L -60 100 L 60 100 L 80 -100 Z" fill="' + AMBER + '" opacity="0.9"/>';
+    // red stripes on bucket
+    g += line(-40, -100, -30, 100, CORAL, 12, 0.8);
+    g += line(0, -100, 0, 100, CORAL, 12, 0.8);
+    g += line(40, -100, 30, 100, CORAL, 12, 0.8);
+    // popped corn puffs on top
+    for (var i = -3; i <= 3; i++) {
+      g += dot(i * 24, -120 + Math.abs(i)*8, 22, WHITE, 0.95);
+    }
+  } else if (type === 'register') {
+    // Cash Register with Coral glow
+    g += rrect(0, 20, 220, 160, 20, CORAL, 0.9);
+    g += rrect(0, -50, 180, 90, 12, BLUE, 0.85); // screen
+    g += line(-60, 10, 60, 10, WHITE, 6, 0.9);    // cash slot
+    // unrolling receipt
+    var rh = lerp(20, 220, u);
+    g += '<rect x="-40" y="' + (-140 - rh) + '" width="80" height="' + rh + '" rx="4" fill="#FFFFFF" opacity="0.95"/>';
+    g += line(0, -140 - rh + 20, 0, -140 - 10, CORAL, 4, 0.8);
+  } else if (type === 'foundation') {
+    // Cinema Building Foundation resting on Giant Popcorn Bucket
+    g += '<path d="M -160 -180 L 160 -180 L 180 -40 L -180 -40 Z" fill="' + BLUE + '" opacity="0.85"/>';
+    // marquee lines
+    g += line(-120, -110, 120, -110, WHITE, 8, 0.9);
+    // Popcorn foundation base
+    g += '<path d="M -180 -20 L -140 180 L 140 180 L 180 -20 Z" fill="' + AMBER + '" opacity="0.9"/>';
+    g += line(-90, -20, -70, 180, CORAL, 12, 0.8);
+    g += line(0, -20, 0, 180, CORAL, 12, 0.8);
+    g += line(90, -20, 70, 180, CORAL, 12, 0.8);
+  } else if (type === 'kernel') {
+    // Refined corn kernel / star icon
+    g += '<path d="M 0 -100 C 60 -50 60 50 0 100 C -60 50 -60 -50 0 -100 Z" fill="' + AMBER + '" opacity="0.95"/>';
+    g += ring(0, 0, 45, WHITE, 6, 0.8);
+    g += dot(0, 0, 14, WHITE, 0.95);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var camZoom = lerp(1.0, 1.15, smooth(u));
+  s += '<g ' + camera(camZoom, 0, 0) + '>';
+  
+  // Cinema gate structure (thin vertical pillars)
+  s += line(300, TOP, 300, BOT, BLUE, 8, 0.6);
+  s += line(780, TOP, 780, BOT, BLUE, 8, 0.6);
+  s += rrect(540, TOP + 40, 500, 40, 12, BLUE, 0.4);
+
+  // Background perspective grid
+  for (var i = 0; i < 5; i++) {
+    s += line(150 + i * 195, BOT, 540, 960, WHITE, 2, 0.15);
+  }
+
+  // Stickman sliding card into gate slot
+  var slideProg = smooth(ramp(u, 0.2, 0.7));
+  var manX = lerp(320, 480, slideProg);
+  s += stickman(manX, 1300, WHITE, 'slide');
+
+  // Amber Ticket sliding into slot at x=540, y=1200
+  var ticketX = lerp(manX + 50, 540, slideProg);
+  var ticketOpacity = ramp(u, 0.1, 0.3) * (1 - ramp(u, 0.8, 0.95));
+  s += heroElement('ticket', ticketX, 1200, u, 0.65);
+
+  // Ambient glow around ticket slot
+  s += ring(540, 1200, 70, AMBER, 4, ticketOpacity * 0.7);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO */
+function scene2(u) {
+  var s = '';
+  var panX = lerp(0, -120, smooth(u));
+  s += '<g ' + camera(1.15, panX, 0) + '>';
+
+  // Concession area background arches
+  for (var j = 0; j < 3; j++) {
+    s += rrect(200 + j * 340, 960, 280, BOT - TOP - 200, 30, BLUE, 0.2);
+  }
+
+  // Stickman walking towards concession
+  var walkX = lerp(400, 680, smooth(u));
+  s += stickman(walkX, 1300, WHITE, 'walk');
+
+  // Ticket morphs into giant popcorn bucket on counter
+  var morphP = smooth(ramp(u, 0.05, 0.4));
+  var bucketScale = lerp(0.65, 1.1, morphP);
+  s += heroElement('popcorn', 760, 1150, u, bucketScale);
+
+  // Floating impulse popcorn puffs rising
+  for (var i = 0; i < 5; i++) {
+    var py = 1000 - ((u * 300 + i * 80) % 400);
+    var px = 760 + Math.sin(i + u * 10) * 50;
+    s += dot(px, py, lerp(8, 16, rnd(i)), AMBER, 0.75 * (1 - py/1000));
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.1, -120, 0) + '>';
+
+  // Background register counter line
+  s += line(200, 1350, 900, 1350, WHITE, 8, 0.8);
+
+  // Stickman staring at register
+  s += stickman(420, 1300, WHITE, 'stare');
+
+  // Cash Register with unrolling coral receipt
+  s += heroElement('register', 760, 1150, u, 1.1);
+
+  // Floating price tags / warning pulses in Coral
+  var pulseRing = Math.sin(u * 25) * 20;
+  s += ring(760, 1150, 160 + pulseRing, CORAL, 6, 0.5 * (0.5 + 0.5 * Math.sin(u*20)));
+
+  // Drop thud visual shockwaves on floor
+  if (u > 0.3) {
+    var shock = smooth(ramp(u, 0.3, 0.6));
+    s += ring(760, 1350, shock * 180, CORAL, 4, 1 - shock);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND */
+function scene4(u) {
+  var s = '';
+  var pullBack = lerp(1.1, 0.95, smooth(u));
+  s += '<g ' + camera(pullBack, 0, 0) + '>';
+
+  // Split screen divider extending down from receipt line
+  s += line(CX, TOP, CX, BOT, CORAL, 10, 0.9);
+
+  // Left Side: Studio Vault (Signal Blue pipeline taking 100%)
+  s += rrect(270, 960, 420, 1200, 30, BLUE, 0.25);
+  for (var i = 0; i < 6; i++) {
+    var streamY = BOT - 200 - ((u * 600 + i * 200) % 1200);
+    s += rrect(270, streamY, 280, 80, 12, BLUE, 0.8);
+    s += line(270, streamY, 270, streamY - 40, WHITE, 6, 0.9); // dollar arrow
+  }
+
+  // Right Side: Theater Zero Profit zone
+  s += rrect(810, 960, 420, 1200, 30, DIM, 0.15);
+  s += rrect(810, 960, 340, 200, 20, '#000000', 0.9);
+  s += ring(810, 960, 60, CORAL, 8, 0.9); // big zero / loss indicator
+
+  // Header labels / visual framing boxes
+  s += rrect(CX, TOP + 80, 980, 100, 16, '#000000', 0.85);
+  s += line(CX, TOP + 130, CX - 400, TOP + 130, WHITE, 6, 0.8);
+  s += line(CX, TOP + 130, CX + 400, TOP + 130, CORAL, 6, 0.8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE */
+function scene5(u) {
+  var s = '';
+  var tiltDown = lerp(0.95, 1.05, smooth(u));
+  s += '<g ' + camera(tiltDown, 0, 120 * smooth(u)) + '>';
+
+  // Split screen collapses into theater building resting entirely on giant popcorn bucket foundation
+  var collapseP = smooth(ramp(u, 0.1, 0.5));
+  var fScale = lerp(0.85, 1.0, collapseP);
+
+  s += heroElement('foundation', CX, 960, u, fScale);
+
+  // Ambient rent-pressure arrows pressing down
+  for (var a = 0; a < 4; a++) {
+    var ay = 300 + a * 120 + Math.sin(u * 15 + a) * 10;
+    s += line(CX - 220 + a * 140, ay, CX - 220 + a * 140, ay + 60, CORAL, 6, 0.7);
+  }
+
+  // Stick figure manager looking up at structure
+  s += stickman(CX - 320, 1200, WHITE, 'neutral', smooth(ramp(u, 0.4, 0.7)));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  var zoomOut = lerp(1.05, 1.0, smooth(u));
+  s += '<g ' + camera(zoomOut, 0, 0);
+
+  // Transition back to stickman walking out, seeing glowing amber lines linking ticket to popcorn
+  s += guideTracks();
+
+  var walkOutX = lerp(300, 780, smooth(u));
+  s += stickman(walkOutX, 1300, WHITE, 'walk');
+
+  // Refined Kernel icon glowing on pedestal
+  s += heroElement('kernel', CX, 800, u, 1.2);
+
+  // Glowing amber connecting lines from kernel to edges
+  var lineGlow = 0.4 + 0.6 * Math.sin(u * Math.PI * 4);
+  s += line(CX, 800, CX - 300, 1300, AMBER, 6, lineGlow);
+  s += line(CX, 800, CX + 300, 1300, AMBER, 6, lineGlow);
+
+  // Final pulsing ring around kernel
+  var finalPulse = smooth(ramp(u, 0.6, 0.9));
+  if (finalPulse > 0) {
+    s += ring(CX, 800, 120 + finalPulse * 150, AMBER, 6, 1 - finalPulse);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* Persistent background guide tracks helper */
+function guideTracks() {
+  var g = '';
+  for (var i = 0; i < 4; i++) {
+    g += rrect(150 + i * 260, 960, 4, BOT - TOP, 2, BLUE, 0.15);
+  }
+  return g;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "id": "why-your-flight-was-overbooked-on-purpose",
+  "slug": "2026-12-20__why-your-flight-was-overbooked-on-purpose",
+  "title_working": "Why Your Flight Was Overbooked on Purpose",
+  "system": "anticipation of no-shows through statistical probability",
+  "cluster": "institutions-and-bureaucracy",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-20T11:59:15+00:00",
+  "produced_at": "2026-12-20T12:00:44+00:00",
+  "verify": "PASS",
+  "takeaway": "Airlines sell more tickets than seats because math guarantees a predictable percentage of passengers will always miss the flight.",
+  "animation_source": "llm"
+}

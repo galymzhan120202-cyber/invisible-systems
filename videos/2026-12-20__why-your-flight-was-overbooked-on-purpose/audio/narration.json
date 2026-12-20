@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You clutch your boarding pass, stepping onto the jet bridge, expecting every single seat inside the cabin to be safely waiting for you.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "You slide into your row, but minutes later, empty seats remain scattered around you while the boarding door finally swings shut.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You assume the airline simply made a careless miscalculation, packing the manifest too loosely or losing track of passengers.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "Look closer at the hidden math. Past travel data proves a reliable percentage of every crowd vanishes before departure every single time.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "Selling extra tickets bridges that predictable gap, ensuring maximum efficiency while occasionally forcing unlucky travelers onto later flights.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Next time you board, you see the invisible probability engine operating behind every ticket counter, balancing empty spaces against human habits.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

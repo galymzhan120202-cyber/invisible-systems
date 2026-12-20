@@ -1,0 +1,15 @@
+{
+  "id": "why-popcorn-costs-more-than-the-movie-ticket",
+  "slug": "2026-12-20__why-popcorn-costs-more-than-the-movie-ticket",
+  "title_working": "Why Popcorn Costs More Than the Movie Ticket",
+  "system": "loss leader pricing & high-margin ancillary sales",
+  "cluster": "pricing-and-incentives",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-20T11:57:34+00:00",
+  "produced_at": "2026-12-20T11:59:12+00:00",
+  "verify": "PASS",
+  "takeaway": "Cinemas price admission tickets near zero profit to fill seats, then recover all operational costs by marking up concessions.",
+  "animation_source": "llm"
+}
