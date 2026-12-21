@@ -1,0 +1,15 @@
+{
+  "id": "why-some-traffic-lights-seem-to-favor-certain-directions",
+  "slug": "2026-12-21__why-some-traffic-lights-seem-to-favor-certain-directions",
+  "title_working": "Why Some Traffic Lights Seem Biased",
+  "system": "traffic signal optimization and traffic flow modeling",
+  "cluster": "traffic-and-crowds",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-21T14:58:21+00:00",
+  "produced_at": "2026-12-21T15:08:01+00:00",
+  "verify": "PASS",
+  "takeaway": "Traffic lights aren't rigged against you; they use detectors and coordination waves to move entire platoons instead of single cars.",
+  "animation_source": "llm"
+}

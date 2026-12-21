@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title
+>Why Gyms Have Specific Workout Zones</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> zoning rules
+var AMBER = "#F2A93B";              // warm amber -> user / ambition
+var CORAL = "#FF5B5B";              // coral red -> traffic friction
+
+var DUR = 60;
+window.__duration = DUR;
+
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Hero element: stick-figure carrying a dumbbell */
+function gymUser(x, y, col, carryingDumbbell, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // head
+  g += dot(x, y - 70, 20, col);
+  // torso
+  g += line(x, y - 50, x, y + 30, col, 10);
+  // legs
+  g += line(x, y + 30, x - 24, y + 110, col, 9);
+  g += line(x, y + 30, x + 24, y + 110, col, 9);
+  // arms & dumbbell
+  if (carryingDumbbell) {
+    g += line(x, y - 30, x - 45, y - 10, col, 8);
+    g += line(x, y - 30, x + 45, y - 10, col, 8);
+    // dumbbell bar & weights
+    g += line(x - 65, y - 10, x + 65, y - 10, col, 10);
+    g += rrect(x - 65, y - 10, 16, 40, 4, col);
+    g += rrect(x + 65, y - 10, 16, 40, 4, col);
+  } else {
+    g += line(x, y - 30, x - 35, y + 20, col, 8);
+    g += line(x, y - 30, x + 35, y + 20, col, 8);
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* SCENE 1 (0-10s): YOU + NEED — chaotic random gym floor */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.12, 1.0, smooth(u * 0.8));
+  var driftY = lerp(-60, 0, smooth(u * 0.8));
+  s += '<g ' + camera(scale, 0, driftY) + '>';
+  
+  // Gym floor grid background
+  for (var gx = 200; gx < W; gx += 160) {
+    s += line(gx, TOP, gx, BOT, WHITE, 2, 0.05);
+  }
+  for (var gy = TOP + 100; gy < BOT; gy += 160) {
+    s += line(100, gy, W - 100, gy, WHITE, 2, 0.05);
+  }
+
+  // Random moving gym-goers (dots with motion trails)
+  for (var i = 0; i < 24; i++) {
+    var rx = (rnd(i) * 800 + 140 + u * 120 * (i % 2 === 0 ? 1 : -1)) % 880 + 100;
+    var ry = (rnd(i + 50) * 1400 + 300 + u * 150 * (i % 3 === 1 ? 1 : -1)) % 1400 + 260;
+    s += line(rx, ry, rx + (i % 2 === 0 ? 30 : -30), ry + 20, DIM, 6, 0.4);
+    s += dot(rx, ry, 14, DIM, 0.85);
+  }
+
+  // Hero user entering from bottom
+  var userY = lerp(BOT - 100, 1100, smooth(u));
+  var userX = CX + Math.sin(u * Math.PI * 4) * 40;
+  s += gymUser(userX, userY, AMBER, true, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO — blocked by stationary crowd */
+function scene2(u) {
+  var s = '';
+  var camX = lerp(0, 180, smooth(u));
+  s += '<g ' + camera(1.02, camX, 0) + '>';
+
+  for (var gx = 200; gx < W; gx += 160) {
+    s += line(gx, TOP, gx, BOT, WHITE, 2, 0.05);
+  }
+
+  // Dense stationary clusters blocking the path
+  for (var i = 0; i < 18; i++) {
+    var cx = 300 + (i % 3) * 220 + rnd(i) * 60;
+    var cy = 400 + Math.floor(i / 3) * 240 + rnd(i + 12) * 40;
+    s += rrect(cx, cy, 110, 70, 16, DIM, 0.85);
+    s += dot(cx - 30, cy - 50, 12, WHITE, 0.9);
+    s += dot(cx + 30, cy - 50, 12, WHITE, 0.9);
+  }
+
+  // Hero user pushing forward, grinding to a halt
+  var stopProg = smooth(clamp(u * 1.5, 0, 1));
+  var userY = lerp(1100, 820, stopProg);
+  var userX = CX + lerp(0, -120, stopProg);
+  
+  s += gymUser(userX, userY, AMBER, true, 1);
+
+  // Impact ripple when hitting obstacle
+  if (u > 0.6) {
+    var rOp = clamp((1 - (u - 0.6) * 2.5), 0, 1);
+    s += ring(userX, userY - 40, 70 + (u - 0.6) * 120, AMBER, 5, rOp);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH — frustration, collisions, coral highlights */
+function scene3(u) {
+  var s = '';
+  var whip = Math.sin(u * Math.PI * 6) * 35 * (1 - u * 0.5);
+  s += '<g ' + camera(1.0, whip, 0) + '>';
+
+  for (var gx = 200; gx < W; gx += 160) {
+    s += line(gx, TOP, gx, BOT, WHITE, 2, 0.05);
+  }
+
+  // Chaotic bouncing obstacle dots highlighted in coral red
+  for (var i = 0; i < 14; i++) {
+    var bx = CX + Math.sin(u * Math.PI * 5 + i) * 320;
+    var by = 500 + (i * 90) % 1100;
+    s += dot(bx, by, 22, CORAL, 0.85);
+    s += ring(bx, by, 38 + Math.sin(u * 10 + i) * 14, CORAL, 3, 0.6);
+  }
+
+  // Frustrated user swaying back and forth
+  var swayX = CX - 120 + Math.sin(u * Math.PI * 8) * 50;
+  var swayY = 820 + Math.sin(u * Math.PI * 4) * 20;
+  s += gymUser(swayX, swayY, CORAL, true, 1);
+
+  // Frustration warning arcs above head
+  if (u > 0.2 && u < 0.9) {
+    s += ring(swayX, swayY - 140, 30, CORAL, 4, 0.8);
+    s += ring(swayX, swayY - 140, 50, CORAL, 2, 0.5);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND — blue partitions drop and sweep zones */
+function scene4(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.15, smooth(u));
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+
+  // Floor grid
+  for (var gx = 200; gx < W; gx += 160) {
+    s += line(gx, TOP, gx, BOT, WHITE, 2, 0.08);
+  }
+
+  // Signal Blue zoning partitions snapping into place
+  var partProg = smooth(ramp(u, 0.15, 0.75));
+  var zoneW = lerp(100, 320, partProg);
+  var zoneH = lerp(100, 700, partProg);
+
+  // Left Zone (Weights)
+  s += rrect(300, 600, zoneW, zoneH, 30, BLUE, 0.22);
+  s += rrectStroke(300, 600, zoneW, zoneH, 30, BLUE, 6, 0.8);
+
+  // Right Zone (Cardio)
+  s += rrect(780, 600, zoneW, zoneH, 30, BLUE, 0.22);
+  s += rrectStroke(780, 600, zoneW, zoneH, 30, BLUE, 6, 0.8);
+
+  // Lower Zone (Functional)
+  s += rrect(540, 1450, 800, 320, 30, BLUE, 0.22);
+  s += rrectStroke(540, 1450, 800, 320, 30, BLUE, 6, 0.8);
+
+  // Swept random dots snapping into boxes
+  for (var i = 0; i < 12; i++) {
+    var targetX = (i < 6) ? 300 : 780;
+    var targetY = 400 + (i % 6) * 110;
+    var startX = CX + (rnd(i) - 0.5) * 600;
+    var startY = 800 + (rnd(i + 10) - 0.5) * 400;
+    var curX = lerp(startX, targetX + (rnd(i) - 0.5) * 100, partProg);
+    var curY = lerp(startY, targetY, partProg);
+    s += dot(curX, curY, 14, DIM, 0.85);
+  }
+
+  // User reacting in the center aisle
+  s += gymUser(CX, 1100, AMBER, true, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE — perimeter walking around blue zones */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.15, 0, 0) + '>';
+
+  // Static Zones
+  s += rrect(300, 600, 320, 700, 30, BLUE, 0.22);
+  s += rrectStroke(300, 600, 320, 700, 30, BLUE, 6, 0.8);
+
+  s += rrect(780, 600, 320, 700, 30, BLUE, 0.22);
+  s += rrectStroke(780, 600, 320, 700, 30, BLUE, 6, 0.8);
+
+  s += rrect(540, 1450, 800, 320, 30, BLUE, 0.22);
+  s += rrectStroke(540, 1450, 800, 320, 30, BLUE, 6, 0.8);
+
+  // Clean orthogonal perimeter path around the left zone
+  var pathLen = 4.0;
+  var pU = (u * pathLen) % pathLen;
+  var ux = 140, uy = 1100;
+
+  if (pU < 1.0) {
+    ux = 140; uy = lerp(1100, 220, smooth(pU));
+  } else if (pU < 2.0) {
+    var sub = smooth(pU - 1.0);
+    ux = lerp(140, 460, sub); uy = 220;
+  } else if (pU < 3.0) {
+    var sub = smooth(pU - 2.0);
+    ux = 460; uy = lerp(220, 1100, sub);
+  } else {
+    var sub = smooth(pU - 3.0);
+    ux = lerp(460, 140, sub); uy = 1100;
+  }
+
+  // Perimeter guide line
+  pathTag("M 140 1100 L 140 220 L 460 220 L 460 1100 L 140 1100", AMBER, 4, 0.35);
+
+  s += gymUser(ux, uy, AMBER, true, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE — stable grid, smooth flowing machine */
+function scene6(u) {
+  var s = '';
+  var zoom = lerp(1.15, 1.0, smooth(u));
+  s += '<g ' + camera(zoom, 0, 0);
+
+  // Fully structured, clean gym layout
+  s += rrect(300, 600, 320, 700, 30, BLUE, 0.28);
+  s += rrectStroke(300, 600, 320, 700, 30, BLUE, 6, 0.9);
+
+  s += rrect(780, 600, 320, 700, 30, BLUE, 0.28);
+  s += rrectStroke(780, 600, 320, 700, 30, BLUE, 6, 0.9);
+
+  s += rrect(300, 1450, 320, 320, 30, BLUE, 0.28);
+  s += rrectStroke(300, 1450, 320, 320, 30, BLUE, 6, 0.9);
+
+  s += rrect(780, 1450, 320, 320, 30, BLUE, 0.28);
+  s += rrectStroke(780, 1450, 320, 320, 30, BLUE, 6, 0.9);
+
+  // Flowing orderly traffic dots in aisles
+  for (var i = 0; i < 8; i++) {
+    var flowY = (TOP + 100 + i * 200 + u * 300) % 1500 + 200;
+    s += dot(540, flowY, 12, WHITE, 0.85);
+    s += line(540, flowY + 20, 540, flowY + 60, BLUE, 4, 0.7);
+  }
+
+  // Hero user moving effortlessly down the main corridor, glowing AMBER
+  var heroY = lerp(1200, 700, smooth(u));
+  s += gymUser(540, heroY, AMBER, true, 1);
+
+  // Completion aura / ring
+  if (u > 0.7) {
+    var aOp = clamp((u - 0.7) * 3.3, 0, 0.8);
+    s += ring(540, heroY - 40, 120, AMBER, 4, aOp);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

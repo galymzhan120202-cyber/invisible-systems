@@ -1,0 +1,15 @@
+{
+  "id": "why-some-apps-require-internet-to-function",
+  "slug": "2026-12-21__why-some-apps-require-internet-to-function",
+  "title_working": "Why Some Apps Need Internet to Work",
+  "system": "platform dependency and cloud computing architecture",
+  "cluster": "platforms-and-algorithms",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-21T15:08:04+00:00",
+  "produced_at": "2026-12-21T15:13:07+00:00",
+  "verify": "PASS",
+  "takeaway": "Your apps don't actually live on your phone; they just rent window space to massive computers miles away.",
+  "animation_source": "llm"
+}

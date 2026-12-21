@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Some Apps Need Internet to Work</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#0000
+00"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> cloud / infrastructure
+var AMBER = "#F2A93B";              // warm amber -> user / device / desires
+var CORAL = "#FF5B5B";              // coral red  -> loading error / server drop
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Stick figure sitting on subway bench */
+function seatedFigure(x, y, col, isTapping, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // bench
+  g += rrect(x, y + 130, 360, 24, 8, DIM, 0.6);
+  g += line(x - 140, y + 142, x - 140, y + 260, DIM, 10, 0.6);
+  g += line(x + 140, y + 142, x + 140, y + 260, DIM, 10, 0.6);
+
+  // torso seated
+  g += line(x - 20, y, x - 30, y + 80, col, 10);
+  // head
+  g += dot(x - 25, y - 45, 22, col);
+  // legs bent
+  g += line(x - 30, y + 80, x + 30, y + 80, col, 10);
+  g += line(x + 30, y + 80, x + 45, y + 130, col, 10);
+
+  // arms & phone
+  if (isTapping) {
+    g += line(x - 30, y + 20, x + 40, y + 10, col, 10); // arm holding phone
+    g += rrect(x + 60, y + 10, 60, 100, 12, AMBER, 0.9); // phone outline
+  } else {
+    g += line(x - 30, y + 20, x + 10, y + 40, col, 10);
+  }
+
+  g += '</g>';
+  return g;
+}
+
+/* Standing stick figure */
+function standingFigure(x, y, col, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += dot(x, y - 110, 24, col); // head
+  g += line(x, y - 86, x, y + 20, col, 10); // torso
+  g += line(x, y + 20, x - 35, y + 140, col, 10); // legs
+  g += line(x, y + 20, x + 35, y + 140, col, 10);
+  g += line(x, y - 40, x - 50, y, col, 10); // arms
+  g += line(x, y - 40, x + 50, y, col, 10);
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES (0-60s)
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.4, smooth(u * 0.8));
+  var driftY = lerp(0, -180, smooth(u * 0.8));
+  s += '<g ' + camera(scale, 0, driftY) + '>';
+
+  // Subway tile background lines
+  for (var i = 0; i < 8; i++) {
+    var ly = TOP + i * 220;
+    s += line(80, ly, 1000, ly, DIM, 2, 0.15);
+  }
+
+  s += seatedFigure(CX, CY - 50, WHITE, true, 1.0);
+
+  // Phone screen UI elements (simple game grid)
+  var px = CX + 60, py = CY - 40;
+  s += rrect(px, py - 20, 44, 20, 4, AMBER, 0.8);
+  s += rrect(px, py + 10, 44, 20, 4, WHITE, 0.8);
+
+  // Tapping finger animation
+  var tapCycle = Math.sin(u * Math.PI * 6);
+  if (tapCycle > 0) {
+    s += dot(px + 10, py + 45, 10, AMBER, 0.9);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  // Zoom rapidly into phone screen
+  var scale = lerp(1.4, 3.5, smooth(u));
+  var sX = 60, sY = -180 + 10;
+  s += '<g ' + camera(scale, sX, sY) + '>';
+
+  s += seatedFigure(CX, CY - 50, WHITE, true, 1.0);
+
+  var px = CX + 60, py = CY - 40;
+  s += rrect(px, py, 50, 80, 12, AMBER, 0.9);
+
+  // Coral red loading ring spinning
+  var angle = u * Math.PI * 8;
+  var rx = px, ry = py;
+  s += ring(rx, ry, 22, CORAL, 6, 0.95);
+  // spinning arc head
+  s += line(rx, ry, rx + Math.cos(angle) * 22, ry + Math.sin(angle) * 22, CORAL, 6, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  // Pan across phone screen and frantic sparks
+  s += '<g ' + camera(2.2, 120, -100) + '>';
+
+  s += seatedFigure(CX, CY - 50, WHITE, true, 0.6);
+
+  var px = CX + 60, py = CY - 40;
+  s += rrect(px, py, 50, 80, 12, AMBER, 0.8);
+
+  // Frantic coral query sparks bouncing
+  for (var i = 0; i < 6; i++) {
+    var prog = (u * 3 + rnd(i)) % 1;
+    var bx = px + lerp(-30, 80, prog);
+    var by = py + Math.sin(prog * Math.PI * 4) * 40;
+    s += dot(bx, by, 8, CORAL, 0.9);
+  }
+
+  // Frantic tapping hand motion
+  var fastTap = Math.sin(u * Math.PI * 18);
+  if (fastTap > 0) {
+    s += dot(px - 15, py + 20, 12, WHITE, 0.9);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  // Pull back smoothly to macro view
+  var scale = lerp(2.2, 0.8, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+
+  // Small device on left, giant server tower on right
+  var devX = 250, devY = CY;
+  var srvX = 820, srvY = CY;
+
+  // Solid signal blue data cable connecting them
+  var cableProg = smooth(ramp(u, 0.0, 0.4));
+  var currentSrvX = lerp(devX, srvX, cableProg);
+  s += pathTag("M " + devX + " " + devY + " Q " + CX + " " + (CY - 300) + " " + currentSrvX + " " + srvY, BLUE, 10, 0.9);
+
+  // Device (phone split open)
+  s += rrect(devX, devY, 90, 160, 20, AMBER, 0.8);
+  s += line(devX - 45, devY, devX + 45, devY, WHITE, 4, 0.9);
+
+  // Massive server tower on the right
+  if (cableProg > 0.8) {
+    s += rrect(srvX, srvY, 200, 900, 30, BLUE, 0.25);
+    s += rrectStroke(srvX, srvY, 200, 900, 30, BLUE, 6, 0.9);
+    for (var j = 0; j < 8; j++) {
+      var rackY = srvY - 380 + j * 100;
+      s += rrect(srvX, rackY, 160, 50, 8, DIM, 0.6);
+      s += dot(srvX + 60, rackY, 8, (j % 2 === 0 ? BLUE : CORAL), 0.9);
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(0.8, 0, 0) + '>';
+
+  var devX = 250, devY = CY;
+  var srvX = 820, srvY = CY;
+
+  // Server tower blinking coral red
+  var blink = Math.sin(u * Math.PI * 8) > 0 ? CORAL : BLUE;
+  s += rrect(srvX, srvY, 200, 900, 30, blink, 0.3);
+  s += rrectStroke(srvX, srvY, 200, 900, 30, blink, 6, 0.9);
+  for (var j = 0; j < 8; j++) {
+    var rackY = srvY - 380 + j * 100;
+    s += rrect(srvX, rackY, 160, 50, 8, DIM, 0.5);
+    s += dot(srvX + 60, rackY, 8, CORAL, 0.9);
+  }
+
+  // Broken cable
+  s += pathTag("M " + devX + " " + devY + " Q " + CX + " " + (CY - 300) + " " + srvX + " " + srvY, CORAL, 6, 0.4);
+
+  // Phone shattering into dust particles drifting down
+  var shatterProg = smooth(ramp(u, 0.1, 0.8));
+  if (shatterProg < 1.0) {
+    s += rrect(devX, devY, 90, 160, 20, AMBER, 1 - shatterProg);
+  }
+  for (var i = 0; i < 25; i++) {
+    var px = devX + (rnd(i) - 0.5) * 120 + shatterProg * rnd(i + 10) * 150;
+    var py = devY + (rnd(i + 5) - 0.5) * 160 + shatterProg * 400;
+    s += dot(px, py, lerp(3, 8, rnd(i)), (rnd(i) > 0.5 ? AMBER : CORAL), Math.max(0, 1 - shatterProg));
+  }
+
+  // Empty-handed stick figure standing nearby
+  s += standingFigure(devX - 250, devY + 100, WHITE, 1.0);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  // Camera slowly tilts upward toward ceiling
+  var camY = lerp(0, -250, smooth(u));
+  s += '<g ' + camera(0.8, 0, camY) + '>';
+
+  // Subway station ceiling & architecture
+  for (var i = 0; i < 10; i++) {
+    var ly = TOP - 200 + i * 180;
+    s += line(100, ly, 980, ly, DIM, 3, 0.2);
+  }
+
+  // Stick figure standing back up, looking up
+  var figX = 400, figY = CY + 250;
+  s += standingFigure(figX, figY, WHITE, 1.0);
+  // Gaze upward line
+  s += line(figX + 10, figY - 110, figX + 60, figY - 200, WHITE, 6, 0.9);
+
+  // Persistent invisible/faint blue data stream overhead across the city ceiling
+  var streamAlpha = 0.3 + 0.4 * Math.sin(u * Math.PI * 4);
+  s += pathTag("M 100 " + (CY - 300) + " L 980 " + (CY - 300), BLUE, 12, streamAlpha);
+  s += pathTag("M 100 " + (CY - 300) + " L 980 " + (CY - 300), WHITE, 4, streamAlpha * 1.2);
+
+  // Pulse nodes along the cable
+  for (var k = 0; k < 5; k++) {
+    var nx = 150 + k * 200 + (u * 150) % 200;
+    s += ring(nx, CY - 300, 24, BLUE, 4, 0.8);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

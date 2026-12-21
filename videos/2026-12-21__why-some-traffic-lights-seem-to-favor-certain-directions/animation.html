@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Some Traffic Lights Seem Biased</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+var CARY = 1120;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> asphalt sensor loop / green wave flow
+var AMBER = "#F2A93B";              // warm amber  -> hero car / driver desire
+var CORAL = "#FF5B5B";              // coral red   -> naive waiting frustration
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* persistent hero sedan */
+function sedan(x, y, col, tapping, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // body
+  g += '<rect x="' + (x - 80) + '" y="' + (y - 38) + '" width="160" height="84" rx="26" fill="none" stroke="' + col + '" stroke-width="10"/>';
+  // windshield roof arch
+  g += '<path d="M ' + (x - 40) + ' ' + (y - 38) + ' L ' + (x - 20) + ' ' + (y - 74) + ' L ' + (x + 30) + ' ' + (y - 74) + ' L ' + (x + 50) + ' ' + (y - 38) + '" fill="none" stroke="' + col + '" stroke-width="8" stroke-linejoin="round"/>';
+  // driver head
+  g += dot(x, y - 58, 16, col);
+  // steering / hands (tapping anim if active)
+  if (tapping) {
+    var tapOff = Math.sin(Date.now() * 0.02) * 4;
+    g += line(x - 6, y - 50, x - 14, y - 40 + tapOff, col, 6);
+  } else {
+    g += line(x - 6, y - 50, x - 12, y - 42, col, 6);
+  }
+  // wheels
+  g += dot(x - 50, y + 46, 12, col);
+  g += dot(x + 50, y + 46, 12, col);
+  g += '</g>';
+  return g;
+}
+
+/* perspective road grid */
+function roadGrid(op) {
+  op = (op == null ? 0.15 : op);
+  return line(CX - 160, TOP, CX - 280, BOT, WHITE, 4, op) +
+         line(CX + 160, TOP, CX + 280, BOT, WHITE, 4, op) +
+         line(CX - 160, BOT, CX + 160, BOT, WHITE, 8, op * 1.5) +
+         line(CX, TOP, CX, BOT, WHITE, 2, op * 0.5); // center dash
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED — Midnight red light */
+function scene1(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += roadGrid(0.2);
+  
+  // Traffic light pole & red housing at top center
+  var lightY = 320;
+  s += line(CX, TOP, CX, lightY, WHITE, 8, 0.8);
+  s += rrectStroke(CX, lightY + 50, 80, 180, 20, WHITE, 6, 0.9);
+  // Red light glowing
+  s += dot(CX, lightY + 15, 26, CORAL, 0.3 + 0.2 * Math.sin(u * Math.PI * 4));
+  s += ring(CX, lightY + 15, 28, CORAL, 4, 0.9);
+  // Amber / green unlit
+  s += dot(CX, lightY + 50, 20, DIM, 0.3);
+  s += dot(CX, lightY + 95, 20, DIM, 0.3);
+
+  // Hero car waiting
+  s += sedan(CX, CARY, AMBER, false, 1.0);
+  // Subtle amber roof glow representing driver's focus/desire
+  s += ring(CX, CARY - 58, 48, AMBER, 3, 0.4 * (0.5 + 0.5 * Math.sin(u * Math.PI * 2)));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO — Tapping wheel, coral question mark */
+function scene2(u) {
+  var s = '';
+  var shake = Math.sin(u * 35) * 2 * pulse(u, 0.3, 0.3);
+  s += '<g ' + camera(1.08, shake, -40) + '>';
+  s += roadGrid(0.25);
+
+  // Traffic light still red
+  var lightY = 320;
+  s += line(CX, TOP, CX, lightY, WHITE, 8, 0.8);
+  s += rrectStroke(CX, lightY + 50, 80, 180, 20, WHITE, 6, 0.9);
+  s += dot(CX, lightY + 15, 26, CORAL, 0.9);
+  s += ring(CX, lightY + 15, 34, CORAL, 5, 0.8);
+
+  // Tapping hero car
+  s += sedan(CX, CARY, AMBER, true, 1.0);
+
+  // Pulsing coral-red question mark / frustration glyph overhead
+  var qAlpha = smooth(ramp(u, 0.1, 0.4)) * (0.7 + 0.3 * Math.sin(u * Math.PI * 6));
+  var qY = CARY - 150 - Math.sin(u * Math.PI * 4) * 15;
+  s += '<path d="M ' + (CX - 25) + ' ' + (qY - 20) + ' Q ' + CX + ' ' + (qY - 55) + ' ' + (CX + 25) + ' ' + (qY - 20) + ' Q ' + (CX + 25) + ' ' + qY + ' ' + CX + ' ' + (qY + 20) + ' L ' + CX + ' ' + (qY + 45) + '" fill="none" stroke="' + CORAL + '" stroke-width="12" stroke-linecap="round" opacity="' + qAlpha + '"/>';
+  s += dot(CX, qY + 70, 9, CORAL, qAlpha);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH — Road surface opens to inductive loops */
+function scene3(u) {
+  var s = '';
+  var tilt = smooth(ramp(u, 0.05, 0.4));
+  s += '<g ' + camera(lerp(1.08, 1.15, tilt), 0, lerp(-40, 20, tilt)) + '>';
+  s += roadGrid(0.3);
+
+  // Opening asphalt slit under front wheels
+  var slitOpen = smooth(ramp(u, 0.1, 0.5));
+  var leftX = CX - 160 - slitOpen * 120;
+  var rightX = CX + 160 + slitOpen * 120;
+
+  s += line(CX - 160, BOT - 200, leftX, BOT - 100, WHITE, 6, 0.9);
+  s += line(CX + 160, BOT - 200, rightX, BOT - 100, WHITE, 6, 0.9);
+
+  // Glowing signal-blue inductive loop rectangles revealed underneath
+  var loopAlpha = smooth(ramp(u, 0.3, 0.7));
+  if (loopAlpha > 0.01) {
+    s += rrect(CX, CARY + 60, 220, 110, 20, BLUE, 0.25 * loopAlpha);
+    s += rrectStroke(CX, CARY + 60, 220, 110, 20, BLUE, 6, 0.9 * loopAlpha);
+    // magnetic field wave ripples
+    var r1 = 40 + (u * 80) % 80;
+    s += ring(CX, CARY + 60, r1, BLUE, 3, (1 - (r1 / 120)) * loopAlpha);
+  }
+
+  s += sedan(CX, CARY, AMBER, false, 1.0);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND — Loops expand, mass calculation across lanes */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.15, 0, 20) + '>';
+  s += roadGrid(0.35);
+
+  // Multi-lane inductive grid
+  var gridExpand = smooth(ramp(u, 0.0, 0.4));
+  for (var lane = -1; lane <= 1; lane++) {
+    var lx = CX + lane * 220;
+    s += rrectStroke(lx, CARY + 40, 160, 90, 16, BLUE, 5, 0.8);
+    // Pulsing mass calculation nodes
+    var pulseVal = Math.sin(u * Math.PI * 5 + lane) * 0.5 + 0.5;
+    s += dot(lx, CARY + 40, 12 + pulseVal * 8, BLUE, 0.7 + 0.3 * pulseVal);
+    // Connection lines indicating calculation network
+    if (lane < 1) {
+      s += line(lx + 80, CARY + 40, lx + 140, CARY + 40, BLUE, 3, 0.6);
+    }
+  }
+
+  // Vehicle queue density indicators (small dots representing queued cars)
+  for (var i = 0; i < 5; i++) {
+    var qy = CARY - 180 - i * 90;
+    s += dot(CX - 220, qy, 10, DIM, 0.8);
+    s += dot(CX + 220, qy + 40, 10, DIM, 0.8);
+  }
+
+  s += sedan(CX, CARY, AMBER, false, 1.0);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE — Coral delay barrier vs blue synchronized platoon */
+function scene5(u) {
+  var s = '';
+  // Zoom out to wider arterial grid
+  var zoom = lerp(1.15, 0.85, smooth(ramp(u, 0.0, 0.4)));
+  s += '<g ' + camera(zoom, 0, lerp(20, -100, smooth(ramp(u, 0.0, 0.4)))) + '>';
+  
+  s += roadGrid(0.2);
+
+  // Coral red delay barrier line holding our hero car back
+  s += line(CX - 240, CARY + 120, CX + 240, CARY + 120, CORAL, 10, 0.9);
+  s += rrect(CX, CARY + 120, 200, 36, 10, CORAL, 0.3);
+
+  // Massive platoon of blue-lined cars sweeping past on the arterial cross-corridor
+  var sweep = (u * 2.5) % 1;
+  for (var c = -3; c <= 3; c++) {
+    var py = lerp(BOT + 200, TOP - 200, (sweep + (c + 3) / 7) % 1);
+    s += rrect(CX + 320, py, 90, 140, 24, BLUE, 0.85);
+    s += dot(CX + 320, py - 40, 14, WHITE, 0.9);
+  }
+
+  // Hero car waiting behind barrier
+  s += sedan(CX, CARY, AMBER, false, 1.0);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE — Green wave synchronization */
+function scene6(u) {
+  var s = '';
+  var settle = smooth(ramp(u, 0.0, 0.5));
+  s += '<g ' + camera(lerp(0.85, 1.0, settle), 0, lerp(-100, 0, settle)) + '>';
+  
+  s += roadGrid(0.25);
+
+  // Traffic light turns signal-blue / green wave
+  var lightY = 320;
+  s += line(CX, TOP, CX, lightY, WHITE, 8, 0.8);
+  s += rrectStroke(CX, lightY + 50, 80, 180, 20, WHITE, 6, 0.9);
+  s += dot(CX, lightY + 95, 26, BLUE, 1.0);
+  s += ring(CX, lightY + 95, 36, BLUE, 5, 0.9 * (0.5 + 0.5 * Math.sin(u * Math.PI * 6)));
+
+  // Harmonious green wave flow lines moving forward together
+  var flowProg = (u * 3.0) % 1;
+  for (var f = 0; f < 4; f++) {
+    var fy = lerp(BOT, TOP, (flowProg + f * 0.25) % 1);
+    s += line(CX - 120, fy, CX - 120, fy - 80, BLUE, 8, 0.6);
+    s += line(CX + 120, fy, CX + 120, fy - 80, BLUE, 8, 0.6);
+  }
+
+  // Hero sedan successfully moving forward with the wave
+  var carMoveY = CARY - settle * 200;
+  s += sedan(CX, carMoveY, AMBER, false, 1.0);
+
+  // Smiling driver indicator (subtle arc above driver head)
+  s += '<path d="M ' + (CX - 8) + ' ' + (carMoveY - 74 + settle * 10) + ' Q ' + CX + ' ' + (carMoveY - 64 + settle * 10) + ' ' + (CX + 8) + ' ' + (carMoveY - 74 + settle * 10) + '" fill="none" stroke="' + AMBER + '" stroke-width="4" stroke-linecap="round"/>';
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
