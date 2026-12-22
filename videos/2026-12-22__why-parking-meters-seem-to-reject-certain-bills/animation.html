@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Parking Meters Reject Your Bills</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> optical sensor beams
+var AMBER = "#F2A93B";              // warm amber  -> dollar bill / user goal
+var CORAL = "#FF5B5B";              // coral red   -> rejection error
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* stick figure helper */
+function stickman(x, y, pose, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += dot(x, y - 140, 24, WHITE); // head
+  g += line(x, y - 116, x, y - 40, WHITE, 10); // torso
+  
+  if (pose === 'hold') {
+    g += line(x, y - 90, x + 70, y - 60, WHITE, 8); // arm reaching out holding bill
+    g += line(x, y - 40, x - 30, y + 60, WHITE, 9); // legs
+    g += line(x, y - 40, x + 30, y + 60, WHITE, 9);
+  } else if (pose === 'shove') {
+    g += line(x, y - 90, x + 90, y - 80, WHITE, 8); // arms forward pushing
+    g += line(x, y - 40, x - 40, y + 60, WHITE, 9);
+    g += line(x, y - 40, x + 40, y + 60, WHITE, 9);
+  } else if (pose === 'calm') {
+    g += line(x, y - 90, x - 50, y - 40, WHITE, 8); // arms relaxed
+    g += line(x, y - 90, x + 50, y - 40, WHITE, 8);
+    g += line(x, y - 40, x - 25, y + 60, WHITE, 9);
+    g += line(x, y - 40, x + 25, y + 60, WHITE, 9);
+  } else {
+    g += line(x, y - 90, x + 50, y - 70, WHITE, 8);
+    g += line(x, y - 40, x - 30, y + 60, WHITE, 9);
+    g += line(x, y - 40, x + 30, y + 60, WHITE, 9);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* persistent tall parking meter hero outline spanning scenes */
+function parkingMeterStructure(op) {
+  op = (op == null ? 0.3 : op);
+  var g = '';
+  // Tall column body
+  g += rrect(CX, (TOP + BOT) / 2, 280, BOT - TOP - 100, 24, WHITE, op * 0.5);
+  // Screen / slot housing bezel
+  g += rrect(CX, 600, 200, 260, 16, WHITE, op);
+  // The slot itself
+  g += rrect(CX, 600, 120, 20, 10, AMBER, op * 1.5);
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.08, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  s += parkingMeterStructure(0.35);
+
+  s += stickman(CX - 240, 1050, 'hold', 1);
+
+  // Dollar bill bouncing back from slot
+  var bounce = Math.sin(u * Math.PI * 3) * 40;
+  var billX = lerp(CX - 120, CX - 220, smooth(u));
+  var billY = 600 + bounce * (1 - u);
+  
+  // Dollar bill graphic (amber rectangle with inner detail)
+  s += rrect(billX, billY, 140, 70, 8, AMBER, 0.95);
+  s += rrectStroke(billX, billY, 110, 46, 4, WHITE, 3, 0.8);
+  s += dot(billX, billY, 12, WHITE, 0.8);
+
+  // Rejection motion lines
+  if (u > 0.4) {
+    s += line(CX - 90, 600, CX - 150, 600, CORAL, 6, (u - 0.4) * 2);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO */
+function scene2(u) {
+  var s = '';
+  var shake = Math.sin(u * 50) * 4 * (1 - u);
+  s += '<g ' + camera(1.15, shake, 0) + '>';
+  s += parkingMeterStructure(0.4);
+
+  s += stickman(CX - 220, 1050, 'shove', 1);
+
+  // Bill being shoved aggressively deep into the slot
+  var shoveProg = smooth(ramp(u, 0.1, 0.7));
+  var billX = lerp(CX - 180, CX + 40, shoveProg);
+  var billY = 600;
+
+  s += rrect(billX, billY, 140, 70, 8, AMBER, 0.95);
+  s += rrectStroke(billX, billY, 110, 46, 4, WHITE, 3, 0.8);
+
+  // Internal brass rollers gripping the paper
+  s += ring(CX + 20, 560, 25, BLUE, 4, 0.8);
+  s += ring(CX + 20, 640, 25, BLUE, 4, 0.8);
+  s += line(CX + 20, 535, CX + 20, 585, WHITE, 4, 0.9);
+  s += line(CX + 20, 615, CX + 20, 665, WHITE, 4, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.1, 0, 0) + '>';
+  
+  // Flattened paper surface filling the central stage
+  var paperW = 500, paperH = 300;
+  s += rrect(CX, CY, paperW, paperH, 16, AMBER, 0.9);
+  s += rrectStroke(CX, CY, paperW - 40, paperH - 40, 8, WHITE, 4, 0.6);
+
+  // Wrinkle lines being smoothed out by user hands / indicator
+  var smoothProg = smooth(ramp(u, 0.1, 0.6));
+  var wrinkleOp = 1 - smoothProg;
+  s += pathTag("M " + (CX - 150) + " " + (CY - 60) + " Q " + CX + " " + (CY + 80) + " " + (CX + 150) + " " + (CY - 40), CORAL, 6, wrinkleOp);
+  s += pathTag("M " + (CX - 100) + " " + (CY + 50) + " Q " + (CX + 50) + " " + (CY - 60) + " " + (CX + 120) + " " + (CY + 40), CORAL, 6, wrinkleOp);
+
+  // Stickman head in corner inspecting
+  s += stickman(CX - 320, 1400, 'calm', 0.9);
+  s += line(CX - 320, 1260, CX - 260, 1310, WHITE, 7); // pointing gaze up at paper
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Internal X-ray wireframe matrix of the paper
+  var gridW = 600, gridH = 800;
+  s += rrectStroke(CX, CY, gridW, gridH, 20, WHITE, 4, 0.4);
+
+  // Fiber grid lines
+  for (var i = -3; i <= 3; i++) {
+    s += line(CX + i * 80, CY - 350, CX + i * 80, CY + 350, DIM, 2, 0.4);
+    s += line(CX - 250, CY + i * 100, CX + 250, CY + i * 100, DIM, 2, 0.4);
+  }
+
+  // Twin signal blue light beams scanning vertically across the paper matrix
+  var scanY = lerp(CY - 350, CY + 350, (u * 1.5) % 1);
+  s += line(CX - 300, scanY, CX + 300, scanY, BLUE, 8, 0.95);
+  s += line(CX - 300, scanY - 30, CX + 300, scanY - 30, BLUE, 4, 0.4);
+  s += ring(CX, scanY, 50, BLUE, 3, 0.7);
+
+  // Calibration threshold indicator bar at top
+  s += rrect(CX, TOP + 100, 400, 30, 8, BLUE, 0.3);
+  s += line(CX - 150, TOP + 100, CX + 150, TOP + 100, WHITE, 6, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE */
+function scene5(u) {
+  var s = '';
+  var pulseVal = Math.sin(u * Math.PI * 6) * 0.2 + 0.8;
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // The scanned grid shifting into coral red error warnings
+  var gridW = 600, gridH = 800;
+  s += rrectStroke(CX, CY, gridW, gridH, 20, CORAL, 6, pulseVal);
+
+  // Faded ink & worn fiber distortion zones highlighted in coral red
+  for (var j = -2; j <= 2; j++) {
+    var rx = CX + j * 90;
+    var ry = CY + (j % 2 === 0 ? -120 : 140);
+    s += ring(rx, ry, 60, CORAL, 5, 0.85 * pulseVal);
+    s += line(rx - 30, ry, rx + 30, ry, CORAL, 6, 0.9);
+    s += line(rx, ry - 30, rx, ry + 30, CORAL, 6, 0.9);
+  }
+
+  // Strict boundary limit frame boxes clamping down
+  var clampBox = lerp(700, 620, smooth(u));
+  s += rrectStroke(CX, CY, clampBox, clampBox + 100, 12, CORAL, 4, 0.9);
+
+  // Warning text/glyph indicator (cross bars)
+  s += line(CX - 120, CY - 400, CX + 120, CY - 400, CORAL, 8, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(1.05, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  
+  s += parkingMeterStructure(0.4);
+
+  // Meter blinks blue successfully
+  var blink = Math.sin(u * Math.PI * 8) > 0 ? 0.9 : 0.2;
+  s += ring(CX, 480, 45, BLUE, 6, blink);
+
+  // Stickman holding the rejected bill calmly, walking away / nodding
+  s += stickman(CX - 240, 1050, 'calm', 1);
+
+  // Bill held calmly in hand
+  s += rrect(CX - 150, 980, 120, 60, 6, AMBER, 0.95);
+  s += rrectStroke(CX - 150, 980, 90, 36, 4, WHITE, 2, 0.8);
+
+  // Knowing nod motion (slight head bob)
+  var headBob = Math.sin(u * Math.PI * 2) * 6;
+  s += dot(CX - 240, 1050 - 140 + headBob, 24, WHITE);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  var stage =
+ document.getElementById("stage");
+  if (stage) {
+    stage.innerHTML = SCENES[idx](u);
+  }
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+
+function boot() {
+  render(0);
+  window.__ready = true;
+}
+
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else {
+  boot();
+}
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

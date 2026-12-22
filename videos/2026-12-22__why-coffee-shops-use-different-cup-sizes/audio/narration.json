@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You walk up to the counter, morning fog in your brain, just wanting a simple cup of hot coffee to kickstart your day.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "Three cups sit on the shelf: small, medium, and large. You reach right for the middle one, thinking it is the safest middle ground.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You assume prices scale evenly with volume, believing you are making a purely logical choice based on your actual caffeine needs.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "Look closer at the pricing mechanics. The jump from small to medium is tiny, but the jump from medium to large is almost nothing.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "The middle cup is a decoy. It exists solely to shift your perspective so the giant cup suddenly looks like an incredible deal.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Next time you order, the decoy trap is bare. You see the pricing grid for what it is, and choose what you actually wanted.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]
