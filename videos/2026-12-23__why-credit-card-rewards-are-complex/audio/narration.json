@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You swipe your card for morning coffee, wanting just a clean little kickback for buying your daily brew. But instead of simple cash back, you are handed a labyrinth of strange point categories.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "You step past the threshold into the reward dashboard, looking for a straightforward exchange where every dollar spent returns a predictable slice of value.",
+    "rate": "+5%",
+    "start": 10.2
+  },
+  {
+    "id": "scene-03",
+    "text": "You hunt for the exact math behind the multiplier tiers, assuming high dining and travel rates are gifts from a generous bank.",
+    "rate": "+5%",
+    "start": 20.1
+  },
+  {
+    "id": "scene-04",
+    "text": "Then the true underlying mechanism clicks into place: merchant swipe fees fund the whole ecosystem, while complicated point math keeps redemption rates intentionally low.",
+    "rate": "+5%",
+    "start": 30.0
+  },
+  {
+    "id": "scene-05",
+    "text": "The hidden cost hits you when unused miles expire and premium annual fees quietly eat your yearly gains.",
+    "rate": "+5%",
+    "start": 39.9
+  },
+  {
+    "id": "scene-06",
+    "text": "You swipe that same card tomorrow, but now you see the entire reward maze for what it truly is.",
+    "rate": "+5%",
+    "start": 49.8
+  }
+]

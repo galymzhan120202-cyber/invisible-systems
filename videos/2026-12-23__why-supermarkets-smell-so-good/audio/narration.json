@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You walk into the grocery store for just one single item, feeling focused and completely in control of your shopping trip today.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "Suddenly, a wave of warm, freshly baked pastry hits you right at the entrance, instantly overriding your logical brain.",
+    "rate": "+5%",
+    "start": 10.2
+  },
+  {
+    "id": "scene-03",
+    "text": "You think the bakery is right around the corner, baking fresh bread just for you on this ordinary afternoon.",
+    "rate": "+5%",
+    "start": 20.1
+  },
+  {
+    "id": "scene-04",
+    "text": "Hidden vents in the ceiling are actually pumping synthetic scent formulas directly into the airflow to trigger sudden hunger.",
+    "rate": "+5%",
+    "start": 30.2
+  },
+  {
+    "id": "scene-05",
+    "text": "That invisible chemical trigger makes you buy three snacks you never intended to touch, emptying your wallet faster.",
+    "rate": "+5%",
+    "start": 40.1
+  },
+  {
+    "id": "scene-06",
+    "text": "Next time you smell warm bread by the sliding doors, you will spot the invisible system and keep walking.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

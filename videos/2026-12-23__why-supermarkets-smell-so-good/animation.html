@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Supermarkets Smell So Good</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> hidden HVAC vent system
+var AMBER = "#F2A93B";              // warm amber  -> buyer's desire / scent wave
+var CORAL = "#FF5B5B";              // coral red   -> false assumption of an oven / tags
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* stick figure with shopping basket */
+function stickMan(x, y, col, holdingExtra, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // head
+  g += dot(x, y - 130, 26, col);
+  // body
+  g += line(x, y - 104, x, y - 10, col, 10);
+  // legs
+  g += line(x, y - 10, x - 35, y + 90, col, 10);
+  g += line(x, y - 10, x + 35, y + 90, col, 10);
+  // arms & basket
+  g += line(x, y - 80, x + 50, y - 40, col, 8);
+  // basket box
+  var bw = holdingExtra ? 110 : 80;
+  var bh = holdingExtra ? 70 : 50;
+  g += '<rect x="' + (x + 30) + '" y="' + (y - 50) + '" width="' + bw + '" height="' + bh + '" rx="10" fill="none" stroke="' + col + '" stroke-width="8"/>';
+  g += line(x + 30, y - 25, x + 30 + bw, y - 25, col, 5);
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES
+   ================================================================     */
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.05, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  // ambient store grid lines
+  for(var i=0; i<8; i++) {
+    var lx = 150 + i * 110;
+    s += line(lx, TOP, lx, BOT, WHITE, 2, 0.08);
+  }
+  // warm amber glow frame
+  s += rrect(CX, CY, 900, 1600, 40, AMBER, 0.08);
+
+  var walkX = lerp(300, 540, smooth(u));
+  var bob = Math.sin(u * Math.PI * 6) * 6;
+  s += stickMan(walkX, 1050 + bob, WHITE, false, 1);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO — amber wave rolls down */
+function scene2(u) {
+  var s = '';
+  var panY = lerp(0, 200, smooth(u));
+  s += '<g ' + camera(1.0, 0, panY) + '>';
+  
+  // store racks background
+  for(var i=0; i<6; i++) {
+    s += rrect(200 + i*140, 1200, 100, 900, 16, WHITE, 0.1);
+  }
+  
+  // waving scent rolling down from top
+  var waveY = lerp(TOP, BOT, u);
+  s += '<path d="M 100 ' + waveY + ' Q 300 ' + (waveY - 120) + ' 540 ' + waveY + ' T 980 ' + waveY + '" fill="none" stroke="' + AMBER + '" stroke-width="16" opacity="0.85"/>';
+  s += '<path d="M 100 ' + (waveY + 60) + ' Q 300 ' + (waveY - 60) + ' 540 ' + waveY + ' T 980 ' + (waveY + 60) + '" fill="none" stroke="' + AMBER + '" stroke-width="8" opacity="0.5"/>';
+
+  s += stickMan(540, 1050, WHITE, false, 1);
+  // reaction head turn back / up
+  s += line(540, 920, 500, 880, AMBER, 8);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH — coral oven symbol & wrong scent path */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.03, 0, 0) + '>';
+  
+  // Coral Oven Icon on the right
+  var ox = 780, oy = 750;
+  s += rrectStroke(ox, oy, 220, 260, 20, CORAL, 10, 0.9);
+  s += rrect(ox, oy - 70, 160, 80, 10, CORAL, 0.4);
+  s += line(ox - 60, oy + 60, ox + 60, oy + 60, CORAL, 8);
+  // glowing emission wrong path
+  var pulseVal = Math.sin(u * Math.PI * 8) * 20;
+  s += ring(ox, oy - 70, 80 + pulseVal, CORAL, 4, 0.6);
+
+  // stick-man looking backward toward oven
+  s += stickMan(360, 1050, WHITE, false, 1);
+  // looking arm pointing back
+  s += line(360, 970, ox - 120, oy + 50, AMBER, 8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND — upward pan to blue ceiling vent */
+function scene4(u) {
+  var s = '';
+  var whipY = lerp(400, -200, smooth(u));
+  s += '<g ' + camera(1.0, 0, whipY) + '>';
+
+  // ceiling structure
+  s += line(100, 200, 980, 200, WHITE, 6, 0.5);
+  // Signal Blue HVAC Vent Grill
+  var vx = 540, vy = 150;
+  s += rrect(vx, vy, 300, 90, 16, BLUE, 0.9);
+  for(var i=-3; i<=3; i++) {
+    s += line(vx + i*35, vy - 30, vx + i*35, vy + 30, WHITE, 6, 0.8);
+  }
+
+  // Downward amber scent particles spraying
+  var count = 12;
+  for(var i=0; i<count; i++) {
+    var pProg = (u * 2 + rnd(i)) % 1;
+    var py = lerp(vy + 50, 1200, pProg);
+    var px = vx + (rnd(i + 5) - 0.5) * 400 * pProg;
+    s += dot(px, py, lerp(6, 16, pProg), AMBER, 1 - pProg);
+  }
+
+  s += stickMan(540, 1200, WHITE, false, 1);
+  // pointing up at the ceiling vent
+  s += line(540, 1120, 540, 950, BLUE, 10);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE — basket grows heavy with extra items */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // store shelves background
+  for(var i=0; i<5; i++) {
+    s += rrect(CX, 400 + i*300, 900, 30, 8, WHITE, 0.2);
+  }
+
+  var extra = u > 0.35;
+  s += stickMan(540, 1050, WHITE, extra, 1);
+
+  // falling items with coral red tags into basket
+  if (extra) {
+    var dropProg = smooth(clamp((u - 0.35) / 0.3, 0, 1));
+    var itemY = lerp(750, 1010, dropProg);
+    // extra boxes / snacks dropping in
+    s += rrect(590, itemY, 50, 45, 8, CORAL, 0.9);
+    s += rrect(650, itemY - 20, 45, 45, 8, AMBER, 0.9);
+    s += rrect(620, itemY - 50, 55, 40, 8, WHITE, 0.9);
+  }
+
+  // wallet emptying icon / graphic at bottom
+  s += rrect(CX, 1700, 400, 80, 20, CORAL, 0.3 + 0.3 * Math.sin(u * 12));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE — exit past sliding doors, spotting vent */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // sliding doors frame at exit
+  s += line(200, TOP, 200, BOT, WHITE, 10, 0.8);
+  s += line(880, TOP, 880, BOT, WHITE, 10, 0.8);
+  var doorOpen = lerp(0, 250, smooth(ramp(u, 0.0, 0.4)));
+  s += rrect(200 + doorOpen/2, CY, 10, BOT - TOP, 5, WHITE, 0.4);
+  s += rrect(880 - doorOpen/2, CY, 10, BOT - TOP, 5, WHITE, 0.4);
+
+  // ceiling vent highlighted in signal blue
+  s += rrect(540, TOP + 80, 240, 70, 14, BLUE, 0.9);
+  s += rrectStroke(540, TOP + 80, 260, 90, 16, BLUE, 4, 1.0);
+
+  // stick-man walking out, pointing up knowingly at the vent
+  var exitX = lerp(450, 700, smooth(u));
+  s += stickMan(exitX, 1050, WHITE, false, 1);
+  s += line(exitX, 970, 540, TOP + 150, BLUE, 8); // pointing at vent
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

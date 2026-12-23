@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Credit Card Rewards Are So Confusing</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #0b0b0b; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #0b0b0b; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#0b0b0b"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+var LX = 372, RX = 708;
+
+var WHITE = "#f5f5f5";
+var DIM   = "#8A93A6";
+var BLUE  = "#3b82f6";              // signal blue -> underlying merchant system
+var AMBER = "#f59e0b";              // warm amber -> user desire & point balance
+var CORAL = "#ef4444";              // coral red -> complex friction & expiring miles
+var DARK_BG = "#0b0b0b";
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape helpers ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function stickFigure(x, y, col, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += dot(x, y - 90, 22, col);                      // head
+  g += line(x, y - 68, x, y - 10, col, 8);           // torso
+  g += line(x, y - 50, x - 32, y - 20, col, 7);      // left arm
+  g += line(x, y - 50, x + 32, y - 20, col, 7);      // right arm
+  g += line(x, y - 10, x - 22, y + 46, col, 7);      // left leg
+  g += line(x, y - 10, x + 22, y + 46, col, 7);      // right leg
+  g += '</g>';
+  return g;
+}
+
+/* Hero Element: The card that morphs across scenes.
+   type: 'card' (Scene 1 & 6), 'gateway' (Scene 2), 'grid' (Scene 3), 'gear' (Scene 4), 'crumble' (Scene 5) */
+function morphingHero(u, sceneIdx, morphParam) {
+  var g = '<g>';
+  if (sceneIdx === 1) {
+    // Simple sleek credit card with chip & glowing amber border
+    var pulse = 0.7 + 0.3 * Math.sin(u * Math.PI * 4);
+    g += rrect(CX, 550, 420, 260, 28, DARK_BG, 1);
+    g += rrectStroke(CX, 550, 420, 260, 28, AMBER, 8, pulse);
+    // Chip
+    g += rrect(CX - 130, 510, 70, 52, 10, AMBER, 0.85);
+    // Magnetic strip line on top
+    g += line(CX - 150, 440, CX + 150, 440, WHITE, 6, 0.4);
+    // Contactless waves
+    g += pathTag("M " + (CX + 130) + " 500 A 30 30 0 0 1 " + (CX + 130) + " 580", AMBER, 6, 0.8);
+  } else if (sceneIdx === 2) {
+    // Card splitting into branching paths / gateway
+    var openW = lerp(420, 800, smooth(u));
+    var openH = lerp(260, 900, smooth(u));
+    g += rrectStroke(CX, 750, openW, openH, 40, AMBER, 6, 0.8);
+    // Branching lines inside gateway
+    g += pathTag("M " + CX + " 1150 L " + CX + " 950 Q " + CX + " 800 " + (CX - 220) + " 650", BLUE, 6, 0.7);
+    g += pathTag("M " + CX + " 1150 L " + CX + " 950 Q " + CX + " 800 " + CX + " 650", AMBER, 8, 0.9);
+    g += pathTag("M " + CX + " 1150 L " + CX + " 950 Q " + CX + " 800 " + (CX + 220) + " 650", CORAL, 6, 0.7);
+  } else if (sceneIdx === 3) {
+    // Card chip unfolding into confusing grid
+    var gridScale = lerp(0.8, 1.2, Math.sin(u * Math.PI));
+    g += '<g transform="translate(' + CX + ' 750) scale(' + gridScale + ') translate(' + (-CX) + ' -750)">';
+    g += rrectStroke(CX, 750, 640, 640, 20, CORAL, 6, 0.85);
+    for (var gx = -200; gx <= 200; gx += 100) {
+      for (var gy = -200; gy <= 200; gy += 100) {
+        g += rrectStroke(CX + gx, 750 + gy, 70, 70, 10, gx === 0 ? AMBER : WHITE, 4, 0.6);
+        if ((gx + gy) % 200 === 0) g += dot(CX + gx, 750 + gy, 8, CORAL, 0.9);
+      }
+    }
+    g += '</g>';
+  } else if (sceneIdx === 4) {
+    // Grid elements clicking into signal blue system gears
+    var rot = u * 360;
+    g += '<g transform="translate(' + CX + ' 750)">';
+    g += '<g transform="rotate(' + rot + ')">';
+    g += ring(0, 0, 220, BLUE, 16, 0.85);
+    for (var i = 0; i < 8; i++) {
+      var ang = (i / 8) * Math.PI * 2;
+      var x1 = Math.cos(ang) * 190, y1 = Math.sin(ang) * 190;
+      var x2 = Math.cos(ang) * 250, y2 = Math.sin(ang) * 250;
+      g += line(x1, y1, x2, y2, BLUE, 14, 0.9);
+    }
+    g += '</g>';
+    // Interlocking gear counter-rotation
+    g += '<g transform="translate(260, -180) rotate(' + (-rot * 1.5) + ')">';
+    g += ring(0, 0, 130, WHITE, 12, 0.75);
+    for (var j = 0; j < 6; j++) {
+      var ang2 = (j / 6) * Math.PI * 2;
+      g += line(Math.cos(ang2)*110, Math.sin(ang2)*110, Math.cos(ang2)*150, Math.sin(ang2)*150, WHITE, 10, 0.8);
+    }
+    g += '</g>';
+    g += '</g>';
+  } else if (sceneIdx === 5) {
+    // Coral red barriers dropping and shrinking balance stack
+    var dropY = lerp(0, 180, smooth(u));
+    g += '<g transform="translate(0, ' + dropY + ')">';
+    for (var k = 0; k < 5; k++) {
+      var barW = lerp(500, 250 - k * 30, smooth(u));
+      var barCol = k >= 2 ? CORAL : AMBER;
+      g += rrect(CX, 550 + k * 100, barW, 70, 14, barCol, 0.85 - k * 0.1);
+    }
+    g += '</g>';
+  } else if (sceneIdx === 6) {
+    // Return to updated simplified solid card with transparent backdrop
+    var revScale = lerp(0.85, 1.0, smooth(u));
+    g += '<g transform="translate(' + CX + ' 700) scale(' + revScale + ') translate(' + (-CX) + ' -700)">';
+    g += rrect(CX, 700, 500, 300, 36, DARK_BG, 1);
+    g += rrectStroke(CX, 700, 500, 300, 36, AMBER, 8, 0.95);
+    // Clear transparent grid lattice behind card
+    g += rrectStroke(CX, 700, 660, 460, 20, BLUE, 2, 0.25);
+    // Chip & clean details
+    g += rrect(CX - 160, 640, 84, 62, 12, AMBER, 0.9);
+    g += line(CX - 170, 570, CX + 170, 570, WHITE, 6, 0.5);
+    g += dot(CX + 160, 790, 24, BLUE, 0.8);
+    g += '</g>';
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES (Each exactly 10 seconds)
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED — Tap card for morning coffee, complex point categories */
+function scene1(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Background terminal / register outline
+  s += rrectStroke(CX, 1350, 450, 320, 30, WHITE, 6, 0.25);
+  s += rrect(CX, 1250, 280, 80, 16, BLUE, 0.3); // screen
+  
+  // Coffee cup icon
+  s += rrect(CX, 1420, 120, 140, 16, WHITE, 0.3);
+  s += pathTag("M " + (CX - 80) + " 1380 C " + (CX - 120) + " 1380, " + (CX - 120) + " 1460, " + (CX - 80) + " 1460", WHITE, 8, 0.4);
+
+  // Stickman tapping card against terminal
+  var tapOffset = Math.sin(u * Math.PI * 6) * 15 * (1 - smooth(u * 0.5));
+  s += stickFigure(CX - 220, 1360, WHITE, 1);
+  // Hand holding amber card near terminal
+  s += line(CX - 200, 1320, CX - 60 + tapOffset, 1300, WHITE, 7);
+
+  // Hero card (amber glowing)
+  s += '<g transform="translate(' + (tapOffset * 0.5) + ', -80)">';
+  s += morphingHero(u, 1, 0);
+  s += '</g>';
+
+  // Floating confusing point category indicators appearing top
+  if (u > 0.4) {
+    var pop = smooth((u - 0.4) / 0.4);
+    s += rrect(CX - 280, 280, 240, 80, 16, CORAL, 0.8 * pop);
+    s += rrect(CX + 280, 280, 240, 80, 16, AMBER, 0.8 * pop);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO — Step past threshold into reward gateway */
+function scene2(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Gateway perspective lines leading down
+  s += line(LX, TOP, CX - 150, BOT, BLUE, 4, 0.3);
+  s += line(RX, TOP, CX + 150, BOT, BLUE, 4, 0.3);
+
+  // Stickman stepping forward through gateway
+  var walkY = lerp(1500, 1200, smooth(u));
+  var bob = Math.sin(u * Math.PI * 8) * 8;
+  s += stickFigure(CX, walkY + bob, WHITE, 1);
+
+  // Hero card transforming into gateway
+  s += morphingHero(u, 2, 0);
+
+  // Floating reward tier badges
+  for (var i = 0; i < 3; i++) {
+    var bx = CX + (i - 1) * 260;
+    var by = 480 + Math.sin(u * Math.PI * 3 + i) * 20;
+    s += rrect(bx, by, 200, 90, 16, i === 1 ? AMBER : BLUE, 0.85);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH — Coral red maze grid of rules */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Stickman scratching head, inspecting grid
+  s += stickFigure(CX - 320, 1380, WHITE, 1);
+  // Head scratch arm angle
+  s += line(CX - 320, 1330, CX - 290, 1290, WHITE, 7);
+
+  // Hero card chip unfolding into confusing grid
+  s += morphingHero(u, 3, 0);
+
+  // Pulsing rule multipliers floating around
+  for (var j = 0; j < 4; j++) {
+    var rx = CX + (j % 2 === 0 ? -320 : 320);
+    var ry = 400 + j * 280;
+    s += ring(rx, ry, 44, CORAL, 5, 0.7 + 0.3 * Math.sin(u * 10 + j));
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND — Signal blue gears locking together (merchant fees) */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Structural gear layout behind grid
+  s += morphingHero(u, 4, 0);
+
+  // Stickman pointing up at the mechanism
+  s += stickFigure(CX, 1400, WHITE, 1);
+  s += line(CX, 1350, CX + 60, 1240, WHITE, 7); // pointing arm
+
+  // Connecting data streams flowing through gears
+  for (var i = 0; i < 6; i++) {
+    var py = lerp(BOT, TOP, (u + i / 6) % 1);
+    s += dot(CX - 320 + i * 130, py, 12, BLUE, 0.75);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE — Coral red barriers drop on balance stack */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Balance bars crumbling / expiring miles drop
+  s += morphingHero(u, 5, 0);
+
+  // Stickman looking dismayed (slumped shoulders)
+  s += stickFigure(CX, 1420, WHITE, 1);
+  s += line(CX - 28, 1380, CX - 50, 1430, WHITE, 7); // drooping arms
+  s += line(CX + 28, 1380, CX + 50, 1430, WHITE, 7);
+
+  // Falling expiration warning markers
+  for (var f = 0; f < 4; f++) {
+    var fx = CX - 300 + f * 200;
+    var fy = (TOP + 200 + (u * 600 + f * 150) % 900);
+    s += rrect(fx, fy, 110, 45, 8, CORAL, 0.9);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE — Simplified solid card & clear background */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Clear transparent background grid lattice
+  for (var x = 180; x < W; x += 180) {
+    s += line(x, TOP, x, BOT, BLUE, 2, 0.15);
+  }
+  for (var y = TOP; y < BOT; y += 180) {
+    s += line(LX - 150, y, RX + 150, y, BLUE, 2, 0.15);
+  }
+
+  // Stickman standing confidently holding card
+  s += stickFigure(CX - 280, 1380, WHITE, 1);
+  s += line(CX - 280, 1330, CX - 220, 1300, WHITE, 7); // holding arm out
+
+  // Hero card returning to updated simplified solid card
+  s += morphingHero(u, 6, 0);
+
+  // Final stable clarity checkmark / ring burst
+  if (u > 0.6) {
+    var burst = smooth((u - 0.6) / 0.4);
+    s += ring(CX, 700, 320 * burst, AMBER, 4, 1 - burst);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
