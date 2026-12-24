@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Parking Lots Have Bad Spots</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#4C86F0";  // engineering geometry / turning radius
+var AMBER = "#F2A93B";  // hero car / driver desire
+var CORAL = "#FF5B5B";  // naive wrong model / collision
+
+var DUR = 60;
+window.__duration = DUR;
+
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+function car(x, y, col, angle, op) {
+  op = (op == null ? 1 : op);
+  angle = angle || 0;
+  return '<g transform="translate(' + x + ' ' + y + ') rotate(' + angle + ')" opacity="' + op + '">' +
+    '<rect x="-66" y="-34" width="132" height="76" rx="22" fill="none" stroke="' + col + '" stroke-width="10"/>' +
+    '<circle cx="0" cy="-58" r="17" fill="' + col + '"/>' +
+    '<circle cx="-42" cy="46" r="11" fill="' + col + '"/>' +
+    '<circle cx="42" cy="46" r="11" fill="' + col + '"/>' +
+    '</g>';
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.05, 1.0, smooth(u));
+  var tx = lerp(-200, 0, smooth(u * 0.8));
+  s += '<g ' + camera(scale, tx, 0) + '>';
+
+  // Parking lot grid layout / building entrance at top
+  s += rrect(CX, TOP + 100, 700, 140, 20, WHITE, 0.15);
+  s += line(CX - 350, TOP + 180, CX + 350, TOP + 180, WHITE, 6, 0.8);
+  
+  // Stalls running vertically down
+  for (var i = 0; i < 4; i++) {
+    var sx = CX - 300 + i * 200;
+    s += rrectStroke(sx, TOP + 500, 160, 400, 12, WHITE, 4, 0.4);
+  }
+  // The glowing target gap at front
+  var targetX = CX - 300;
+  var targetY = TOP + 500;
+  s += rrectStroke(targetX, targetY, 160, 400, 12, AMBER, 6, 0.7 + 0.3 * Math.sin(u * Math.PI * 4));
+
+  // Car gliding smoothly into view
+  var carX = lerp(120, targetX + 40, smooth(u));
+  var carY = lerp(targetY + 300, targetY + 50, smooth(u));
+  s += car(carX, carY, AMBER, 0, 1);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO — Collision with pillar */
+function scene2(u) {
+  var s = '';
+  var shake = Math.sin(u * 50) * 5 * (u > 0.4 ? 1 : 0);
+  s += '<g ' + camera(1.2, shake, 200) + '>';
+
+  var targetX = CX - 300;
+  var targetY = TOP + 500;
+  s += rrectStroke(targetX, targetY, 160, 400, 12, WHITE, 4, 0.4);
+
+  // Concrete pillar at corner
+  var pillarX = targetX - 90;
+  var pillarY = targetY - 220;
+  s += rrect(pillarX, pillarY, 40, 40, 8, CORAL, 0.9);
+  s += ring(pillarX, pillarY, 35, CORAL, 4, 0.8);
+
+  // Turning car clipping the pillar
+  var turnProg = smooth(ramp(u, 0.0, 0.6));
+  var carX = lerp(targetX + 40, pillarX + 60, turnProg);
+  var carY = lerp(targetY + 50, pillarY + 40, turnProg);
+  var carAngle = lerp(0, -75, turnProg);
+
+  s += car(carX, carY, AMBER, carAngle, 1);
+
+  // Impact flash at u >= 0.5
+  if (u >= 0.5) {
+    var p = (u - 0.5) * 2;
+    s += ring(pillarX, pillarY, 30 + p * 80, CORAL, 8, 1 - p);
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH — Questioning the design */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Wide view of parking row & awkward stalls
+  for (var i = 0; i < 4; i++) {
+    var sx = CX - 300 + i * 200;
+    var col = (i === 0) ? CORAL : WHITE;
+    var sw = (i === 0) ? 6 : 4;
+    s += rrectStroke(sx, CY, 160, 600, 12, col, sw, 0.7);
+  }
+
+  // Backed up car
+  s += car(CX - 100, CY + 250, AMBER, 0, 1);
+  // Driver head scratch / question mark
+  s += line(CX - 100, CY + 190, CX - 120, CY + 150, WHITE, 7, 0.9);
+  
+  var qAlpha = 0.5 + 0.5 * Math.sin(u * Math.PI * 6);
+  s += pathTag("M " + (CX - 130) + " " + (CY + 60) + " Q " + (CX - 100) + " " + (CY + 20) + " " + (CX - 80) + " " + (CY + 60) + " Q " + (CX - 100) + " " + (CY + 90) + " " + (CX - 100) + " " + (CY + 110), CORAL, 10, qAlpha);
+  s += dot(CX - 100, CY + 135, 6, CORAL, qAlpha);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND — Engineering geometry & turning radius */
+function scene4(u) {
+  var s = '';
+  var scale = lerp(1.0, 0.75, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+
+  // Blueprint parking grid
+  for (var i = 0; i < 4; i++) {
+    var sx = CX - 300 + i * 200;
+    s += rrectStroke(sx, CY, 160, 700, 12, WHITE, 3, 0.25);
+  }
+
+  // Giant signal blue turning radius arcs expanding outward
+  var radiusProg = smooth(ramp(u, 0.1, 0.8));
+  var r1 = lerp(50, 520, radiusProg);
+  var pivotX = CX - 380;
+  var pivotY = CY - 350;
+
+  s += ring(pivotX, pivotY, r1, BLUE, 8, 0.85);
+  s += ring(pivotX, pivotY, r1 * 0.75, BLUE, 4, 0.5);
+
+  // Delivery truck path guide overlay
+  s += pathTag("M " + (pivotX - 500) + " " + (pivotY + r1) + " A " + r1 + " " + r1 + " 0 0 1 " + (pivotX + r1) + " " + (pivotY - 500), BLUE, 6, 0.9);
+  s += dot(pivotX, pivotY, 18, BLUE, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE — Dead-zone hatched corner spot */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(0.75, 0, 0) + '>';
+
+  for (var i = 0; i < 4; i++) {
+    var sx = CX - 300 + i * 200;
+    var col = (i === 0) ? CORAL : WHITE;
+    s += rrectStroke(sx, CY, 160, 700, 12, col, 4, 0.5);
+  }
+
+  // Hatched coral red dead-zone in the first stall
+  var deadX = CX - 300;
+  for (var hy = CY - 330; hy < CY + 330; hy += 40) {
+    s += line(deadX - 70, hy, deadX + 70, hy + 30, CORAL, 4, 0.7);
+  }
+
+  // Delivery truck gliding smoothly past in the lane
+  var truckProg = (u * 1.5) % 1.5;
+  var truckY = lerp(BOT + 200, TOP - 200, truckProg);
+  var truckX = CX + 150;
+  
+  // Big wireframe truck box
+  s += rrect(truckX, truckY, 140, 320, 20, BLUE, 0.9);
+  s += dot(truckX, truckY - 140, 15, BLUE, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE — Upgraded spatial awareness */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(0.75, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+
+  var gridAlpha = lerp(0.25, 0.7, smooth(u));
+  for (var i = 0; i < 4; i++) {
+    var sx = CX - 300 + i * 200;
+    var col = (i === 0) ? CORAL : WHITE;
+    s += rrectStroke(sx, CY, 160, 700, 12, col, 4, gridAlpha);
+  }
+
+  // Fading blue turning geometry
+  var geoAlpha = lerp(0.5, 0.1, smooth(u));
+  s += ring(CX - 380, CY - 350, 400, BLUE, 4, geoAlpha);
+
+  // Amber car driving past effortlessly
+  var carY = lerp(CY + 300, CY - 200, smooth(u));
+  s += car(CX - 100, carY, AMBER, 0, 1);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

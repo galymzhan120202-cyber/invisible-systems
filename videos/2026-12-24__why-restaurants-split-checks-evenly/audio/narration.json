@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You finish a great meal with friends, laughing as the long paper receipt lands right in the middle of the wooden table.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "You reach for your wallet, expecting to pay only for the exact salad and water you ordered all night.",
+    "rate": "+5%",
+    "start": 10.2
+  },
+  {
+    "id": "scene-03",
+    "text": "Suddenly, the server taps the receipt and suggests splitting the grand total equally across everyone sitting nearby.",
+    "rate": "+5%",
+    "start": 20.4
+  },
+  {
+    "id": "scene-04",
+    "text": "You look closer at the mechanism. Calculating twelve distinct items takes five minutes of painful mental math and arguments.",
+    "rate": "+5%",
+    "start": 30.6
+  },
+  {
+    "id": "scene-05",
+    "text": "The restaurant trades individual precision for speed, clearing the table faster so the next waiting group can sit down.",
+    "rate": "+5%",
+    "start": 40.8
+  },
+  {
+    "id": "scene-06",
+    "text": "Same shared dinner tomorrow, but now you see the hidden friction cost built right into the bottom of the bill.",
+    "rate": "+5%",
+    "start": 51.0
+  }
+]

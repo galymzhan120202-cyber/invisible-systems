@@ -1,0 +1,15 @@
+{
+  "id": "why-parking-lots-have-unusable-spots",
+  "slug": "2026-12-24__why-parking-lots-have-unusable-spots",
+  "title_working": "Why Parking Lots Have 'Bad' Spots",
+  "system": "flow management and maximizing ingress/egress",
+  "cluster": "traffic-and-crowds",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-24T13:44:57+00:00",
+  "produced_at": "2026-12-24T13:46:43+00:00",
+  "verify": "PASS",
+  "takeaway": "Parking lot layouts prioritize smooth traffic flow and maximum turning radius over total parking capacity.",
+  "animation_source": "llm"
+}

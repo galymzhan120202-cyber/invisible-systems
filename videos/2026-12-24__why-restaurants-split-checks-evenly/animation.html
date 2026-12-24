@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Restaurants Make You Split Checks Evenly</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> system / speed
+var AMBER = "#F2A93B";              // warm amber -> individual preference / you
+var CORAL = "#FF5B5B";              // coral red -> math friction / division
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col
+, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* stick-figure upper body with head, torso, arms */
+function person(x, y, col, pose, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += dot(x, y - 90, 24, col); // head
+  g += line(x, y - 66, x, y + 20, col, 8); // torso
+  
+  if (pose === 'reach') {
+    g += line(x, y - 40, x + 60, y - 60, col, 7); // reaching right
+    g += line(x, y - 40, x - 40, y + 10, col, 7); // arm rest
+  } else if (pose === 'point') {
+    g += line(x, y - 40, x + 70, y - 40, col, 7); // pointing right
+    g += line(x, y - 40, x - 30, y + 10, col, 7);
+  } else if (pose === 'confused') {
+    g += line(x, y - 40, x - 50, y - 80, col, 7); // hands on head
+    g += line(x, y - 40, x + 50, y - 80, col, 7);
+  } else {
+    // normal seated
+    g += line(x, y - 40, x - 40, y + 20, col, 7);
+    g += line(x, y - 40, x + 40, y + 20, col, 7);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* Hero Element: The Receipt Scroll (morphs across scenes) */
+function receiptScroll(x, y, h, mode, u, op) {
+  op = (op == null ? 1 : op);
+  var w = 320;
+  var g = '<g opacity="' + op + '">';
+  // paper background
+  g += '<rect x="' + (x - w/2) + '" y="' + (y - h/2) + '" width="' + w + '" height="' + h + '" rx="12" fill="#111115" stroke="' + WHITE + '" stroke-width="4"/>';
+  
+  if (mode === 'itemized') {
+    // items list
+    for (var i = 0; i < 6; i++) {
+      var iy = y - h/2 + 70 + i * 90;
+      g += line(x - 110, iy, x - 20, iy, AMBER, 6, 0.8);
+      g += line(x + 40, iy, x + 110, iy, WHITE, 6, 0.8);
+    }
+    g += line(x - 110, y + h/2 - 80, x + 110, y + h/2 - 80, WHITE, 4, 0.5);
+    g += line(x - 40, y + h/2 - 40, x + 110, y + h/2 - 40, AMBER, 8, 0.9);
+  } else if (mode === 'split-bar') {
+    // jagged red division line through items
+    g += pathTag("M " + (x - 120) + " " + (y - 100) + " L " + (x - 40) + " " + (y - 50) + " L " + (x + 60) + " " + (y - 120) + " L " + (x + 120) + " " + (y - 20), CORAL, 8, 0.9);
+    for (var j = 0; j < 4; j++) {
+      var jy = y + 40 + j * 70;
+      g += line(x - 100, jy, x + 100, jy, DIM, 4, 0.4);
+    }
+    // big division total banner
+    g += rrect(x, y + 220, 240, 60, 10, CORAL, 0.9);
+  } else if (mode === 'collapsed') {
+    // stacked chaos / collapsing math symbols
+    for (var k = 0; k < 8; k++) {
+      var kx = x + (rnd(k) - 0.5) * 180;
+      var ky = y - 200 + k * 60 + Math.sin(u * 20 + k) * 15;
+      g += rrect(kx, ky, 90, 40, 6, CORAL, 0.8);
+    }
+  } else if (mode === 'flow-arrow') {
+    // transforms into clear time-flow signal blue arrow
+    g += rrect(x, y, 200, h - 80, 20, BLUE, 0.25);
+    g += pathTag("M " + x + " " + (y + 120) + " L " + x + " " + (y - 120), BLUE, 12, 0.95);
+    g += pathTag("M " + (x - 40) + " " + (y - 80) + " L " + x + " " + (y - 130) + " L " + (x + 40) + " " + (y - 80), BLUE, 12, 0.95);
+  }
+  
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED — table with friends, receipt drops */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.1, 1.0, smooth(u * 0.8));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  
+  // restaurant background table line
+  s += line(100, 1400, 980, 1400, WHITE, 8, 0.3);
+  s += rrect(CX, 1450, 900, 100, 20, DIM, 0.15);
+
+  // 3 stick figures seated around table
+  s += person(280, 1380, WHITE, 'normal', 0.9);
+  s += person(800, 1380, WHITE, 'normal', 0.9);
+  s += person(CX, 1380, AMBER, 'reach', 1.0); // You in center
+
+  // receipt dropping in
+  var dropY = lerp(400, 1100, easeOut(u * 1.5));
+  if (dropY > 1100) dropY = 1100;
+  var recOp = ramp(u, 0.0, 0.2);
+  s += receiptScroll(CX, dropY, 500, 'itemized', u, recOp);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO — reach for wallet, pointing at salad */
+function scene2(u) {
+  var s = '';
+  var panY = lerp(0, 100, smooth(u));
+  s += '<g ' + camera(1.0, 0, panY) + '>';
+  
+  s += line(100, 1400, 980, 1400, WHITE, 8, 0.3);
+  s += person(CX, 1380, AMBER, 'point', 1.0);
+  
+  // receipt stationary in center
+  s += receiptScroll(CX, 1100, 500, 'itemized', u, 1.0);
+
+  // pointing glow circle at salad item
+  var pulseR = 40 + Math.sin(u * Math.PI * 6) * 10;
+  s += ring(CX - 40, 980, pulseR, AMBER, 4, 0.8);
+  s += dot(CX - 40, 980, 12, AMBER, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH — server arrives, coral red division line */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  s += line(100, 1400, 980, 1400, WHITE, 8, 0.3);
+  s += person(CX, 1380, AMBER, 'confused', 1.0);
+
+  // server standing beside table
+  s += person(220, 1380, BLUE, 'point', 0.9);
+
+  // receipt morphing to split-bar mode
+  var morphU = smooth(ramp(u, 0.2, 0.7));
+  var mode = morphU > 0.5 ? 'split-bar' : 'itemized';
+  s += receiptScroll(CX, 1100, 500, mode, u, 1.0);
+
+  // server tap spark
+  if (u > 0.4 && u < 0.8) {
+    s += ring(CX, 1000, (u - 0.4) * 200, CORAL, 6, clamp(2 - (u - 0.4) * 5, 0, 1));
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): SEARCH (cont.) — confusion, collapsing math stack */
+function scene4(u) {
+  var s = '';
+  var tilt = Math.sin(u * 20) * 2;
+  s += '<g ' + camera(1.0, 0, 0) + ' transform="rotate(' + tilt + ' ' + CX + ' ' + CY + ')">';
+
+  s += line(100, 1400, 980, 1400, WHITE, 8, 0.3);
+  s += person(260, 1380, WHITE, 'confused', 0.85);
+  s += person(820, 1380, WHITE, 'confused', 0.85);
+  s += person(CX, 1380, AMBER, 'confused', 1.0);
+
+  // receipt collapsing into chaotic math symbols
+  s += receiptScroll(CX, 1050, 520, 'collapsed', u, 1.0);
+
+  // floating coral calculation friction boxes collapsing
+  for (var i = 0; i < 5; i++) {
+    var bx = CX + (i - 2) * 140;
+    var by = 650 + Math.sin(u * 15 + i) * 40;
+    s += rrect(bx, by, 100, 50, 8, CORAL, 0.85);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): FIND — friction turns to blue speed, clearing table */
+function scene5(u) {
+  var s = '';
+  var panX = lerp(0, -300, smooth(u));
+  s += '<g ' + camera(1.0, panX, 0) + '>';
+
+  s += line(100, 1400, 1280, 1400, WHITE, 8, 0.3);
+  
+  // clock sweeping clean
+  var clockAngle = u * Math.PI * 4;
+  var clockX = CX + 200, clockY = 700;
+  s += ring(clockX, clockY, 90, BLUE, 6, 0.8);
+  s += line(clockX, clockY, clockX + Math.cos(clockAngle) * 60, clockY + Math.sin(clockAngle) * 60, BLUE, 6, 0.9);
+
+  // receipt transforms into clean signal blue time-flow arrow
+  s += receiptScroll(CX - 150, 1100, 480, 'flow-arrow', u, 1.0);
+
+  // next customer arriving at the side
+  s += person(950, 1380, WHITE, 'normal', smooth(ramp(u, 0.5, 0.9)));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE — back to table, blue system layer overlay */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(1.05, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+
+  s += line(100, 1400, 980, 1400, WHITE, 8, 0.3);
+  s += person(280, 1380, WHITE, 'normal', 0.9);
+  s += person(800, 1380, WHITE, 'normal', 0.9);
+  s += person(CX, 1380, AMBER, 'normal', 1.0);
+
+  // receipt now glowing soft signal blue with transparent split line overlay
+  s += receiptScroll(CX, 1100, 500, 'flow-arrow', u, 0.9);
+
+  // subtle system grid lines overlaying the frame to close out
+  for (var i = 0; i < 4; i++) {
+    var gy = 300 + i * 350;
+    s += line(150, gy, 930, gy, BLUE, 2, 0.15);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

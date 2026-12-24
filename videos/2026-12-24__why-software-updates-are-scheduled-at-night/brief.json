@@ -1,0 +1,15 @@
+{
+  "id": "why-software-updates-are-scheduled-at-night",
+  "slug": "2026-12-24__why-software-updates-are-scheduled-at-night",
+  "title_working": "Why Software Updates Happen Overnight",
+  "system": "batch processing and minimizing user disruption",
+  "cluster": "platforms-and-layout",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-24T13:42:59+00:00",
+  "produced_at": "2026-12-24T13:44:53+00:00",
+  "verify": "PASS",
+  "takeaway": "Large system updates run while you sleep because bundling millions of background tasks together requires uninterrupted computer time that would freeze your daytime work.",
+  "animation_source": "llm"
+}

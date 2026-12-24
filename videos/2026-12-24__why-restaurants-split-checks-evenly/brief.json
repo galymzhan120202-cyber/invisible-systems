@@ -1,0 +1,15 @@
+{
+  "id": "why-restaurants-split-checks-evenly",
+  "slug": "2026-12-24__why-restaurants-split-checks-evenly",
+  "title_working": "Why Restaurants Make You Split Checks Evenly",
+  "system": "transaction friction and the cost of individual calculation",
+  "cluster": "pricing-and-incentives",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-24T13:41:06+00:00",
+  "produced_at": "2026-12-24T13:42:55+00:00",
+  "verify": "PASS",
+  "takeaway": "Evenly split checks sacrifice fairness for speed, reducing table turnover time and operational friction for the restaurant.",
+  "animation_source": "llm"
+}

@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Software Updates Happen Overnight</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> midnight batch / final structure
+var AMBER = "#F2A93B";              // warm amber  -> user activity / day / desire
+var CORAL = "#FF5B5B";              // coral red   -> live patching friction / hazard
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape helpers ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Hero element: the glowing stick-figure phone with morphing inner gear/grid/structure */
+function heroPhone(x, y, w, h, stageState, morphVal, accentCol, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // phone body outline
+  g += rrectStroke(x, y, w, h, 48, WHITE, 10, 0.95);
+  // speaker notch & home bar
+  g += rrect(x, y - h/2 + 30, 120, 10, 5, DIM, 0.7);
+  g += rrect(x, y + h/2 - 30, 200, 8, 4, DIM, 0.7);
+
+  if (stageState === 1) {
+    // gear icon expanding / pulsing
+    var r = 80 + Math.sin(morphVal * Math.PI * 4) * 10;
+    g += ring(x, y, r, accentCol, 12, 0.9);
+    for (var i = 0; i < 8; i++) {
+      var th = i * Math.Math_PI_4 || (i * Math.PI / 4);
+      g += line(x + Math.cos(th)*(r-15), y + Math.sin(th)*(r-15), x + Math.cos(th)*(r+15), y + Math.sin(th)*(r+15), accentCol, 10);
+    }
+    g += dot(x, y, 30, accentCol, 0.9);
+  } else if (stageState === 2 || stageState === 3) {
+    // sorting grid / processor matrix
+    var cols = 4, rows = 6;
+    var cw = (w - 80) / cols, ch = (h - 160) / rows;
+    for (var r_idx = 0; r_idx < rows; r_idx++) {
+      for (var c_idx = 0; c_idx < cols; c_idx++) {
+        var px = x - w/2 + 50 + c_idx * cw + cw/2;
+        var py = y - h/2 + 100 + r_idx * ch + ch/2;
+        var active = (r_idx + c_idx + Math.floor(morphVal * 10)) % 3 === 0;
+        g += rrect(px, py, cw - 16, ch - 16, 10, active ? accentCol : DIM, active ? 0.9 : 0.3);
+      }
+    }
+  } else {
+    // pristine clean state
+    g += ring(x, y, 90, accentCol, 12, 0.95);
+    g += ring(x, y, 50, accentCol, 6, 0.8);
+    g += dot(x, y, 20, accentCol, 0.95);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* stick-figure helper */
+function stickFigure(x, y, pose, col, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += dot(x, y - 110, 24, col, 0.95); // head
+  g += line(x, y - 86, x, y - 10, col, 9); // torso
+  if (pose === 'tap') {
+    g += line(x, y - 60, x + 50, y - 80, col, 8); // reaching arm
+    g += line(x, y - 10, x - 30, y + 60, col, 8); // legs
+    g += line(x, y - 10, x + 30, y + 60, col, 8);
+  } else if (pose === 'frantic') {
+    g += line(x, y - 60, x - 40, y - 90, col, 8);
+    g += line(x, y - 60, x + 40, y - 30, col, 8);
+    g += line(x, y - 10, x - 35, y + 60, col, 8);
+    g += line(x, y - 10, x + 35, y + 60, col, 8);
+  } else {
+    g += line(x, y - 60, x - 35, y - 20, col, 8);
+    g += line(x, y - 60, x + 35, y - 20, col, 8);
+    g += line(x, y - 10, x - 25, y + 60, col, 8);
+    g += line(x, y - 10, x + 25, y + 60, col, 8);
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES (0-10s, 10-20s, 20-30s, 30-40s, 40-50s, 50-60s)
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.12, smooth(u * 0.8));
+  var driftY = lerp(0, -60, smooth(u * 0.8));
+  s += '<g ' + camera(scale, 0, driftY) + '>';
+
+  // towering stack of white background code blocks behind
+  for (var i = 0; i < 8; i++) {
+    var bw = 700 - i * 40;
+    var bx = CX;
+    var by = TOP + 120 + i * 110;
+    s += rrect(bx, by, bw, 70, 16, WHITE, 0.12 + (i % 2)*0.05);
+    // little code glyph lines
+    s += line(bx - bw/2 + 40, by, bx + bw/2 - 40, by, WHITE, 4, 0.2);
+  }
+
+  // user stick figure tapping phone
+  s += stickFigure(CX - 280, 1400, 'tap', WHITE, 1);
+  // tap ripple
+  var tapAnim = (u * 3) % 1;
+  s += ring(CX, 1100, tapAnim * 120, AMBER, 4, (1 - tapAnim) * 0.8);
+  s += dot(CX, 1100, 20, AMBER, 0.9);
+
+  // Hero Phone
+  s += heroPhone(CX, 1050, 440, 820, 1, u, AMBER, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  var shake = Math.sin(u * 50) * 4 * smooth(ramp(u, 0.1, 0.9));
+  s += '<g ' + camera(1.05, shake, 40) + '>';
+
+  // Processor activity workspace background matrix
+  for (var r = 0; r < 10; r++) {
+    for (var c = 0; c < 6; c++) {
+      var px = 180 + c * 144;
+      var py = TOP + 100 + r * 160;
+      s += rrectStroke(px, py, 120, 130, 20, DIM, 2, 0.25);
+    }
+  }
+
+  // Frantic activity stream / amber dots bouncing into processor slots
+  for (var i = 0; i < 24; i++) {
+    var progress = (u * 2.5 + rnd(i)) % 1;
+    var ax = lerp(150, 930, rnd(i + 3));
+    var ay = lerp(BOT - 100, TOP + 150, progress);
+    s += dot(ax, ay, 14, AMBER, 0.85);
+    s += line(ax, ay + 10, ax, ay + 40, AMBER, 4, 0.4);
+  }
+
+  // Hero Phone morphing to sorting grid
+  s += heroPhone(CX, 980, 720, 1100, 2, u, AMBER, 0.95);
+
+  // stick figure hands blurring on sides
+  s += stickFigure(120, 1450, 'frantic', WHITE, 0.9);
+  s += stickFigure(960, 1450, 'frantic', WHITE, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // background locked processor grid
+  for (var i = 0; i < 12; i++) {
+    var gx = 200 + (i % 4) * 220;
+    var gy = TOP + 200 + Math.floor(i / 4) * 350;
+    s += rrect(gx, gy, 180, 280, 24, DIM, 0.15);
+  }
+
+  // Hero phone centered
+  s += heroPhone(CX, 950, 680, 1050, 2, u, WHITE, 0.7);
+
+  // Naive stick figure trying to force a coral red patch
+  var patchY = lerp(TOP + 200, 950, smooth(u));
+  var patchShake = Math.sin(u * 60) * (u > 0.4 ? 8 : 0);
+  
+  s += stickFigure(CX - 320, 1300, 'tap', WHITE, 1);
+  // coral red patch element being forced into active core
+  s += '<g transform="translate(' + patchShake + ' 0)">';
+  s += rrect(CX + patchShake, patchY, 260, 140, 20, CORAL, 0.92);
+  s += line(CX - 80 + patchShake, patchY, CX + 80 + patchShake, patchY, WHITE, 8);
+  s += line(CX + patchShake, patchY - 40, CX + patchShake, patchY + 40, WHITE, 8);
+  s += '</g>';
+
+  // System freeze friction warning symbol (flashing cross / exclamation ring)
+  if (u > 0.5) {
+    var flash = Math.sin(u * 40) > 0 ? 1 : 0.3;
+    s += ring(CX, 950, 220, CORAL, 12, flash);
+    s += line(CX - 120, 950 - 120, CX + 120, 950 + 120, CORAL, 12, flash);
+    s += line(CX - 120, 950 + 120, CX + 120, 950 - 120, CORAL, 12, flash);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.18, smooth(u));
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+
+  // Core splitting open, fragile highway of live data streams collapsing in coral red
+  var splitOff = smooth(ramp(u, 0.1, 0.7)) * 180;
+
+  // Left and right split housing
+  s += rrect(CX - 220 - splitOff, 960, 360, 1200, 30, WHITE, 0.2);
+  s += rrect(CX + 220 + splitOff, 960, 360, 1200, 30, WHITE, 0.2);
+
+  // Fragile data streams collapsing
+  for (var i = 0; i < 14; i++) {
+    var ly = TOP + 100 + i * 110;
+    var collapseOffset = (i % 2 === 0 ? 1 : -1) * smooth(ramp(u, 0.3, 0.8)) * 300;
+    s += line(CX - 100 + collapseOffset, ly, CX + 100 + collapseOffset, ly + (i * 15), CORAL, 10, 0.85);
+    s += dot(CX + collapseOffset, ly, 14, CORAL, 0.9);
+  }
+
+  // Hazard warning chevrons / structural collapse indicators
+  var warnAlpha = Math.sin(u * 35) > 0 ? 0.9 : 0.2;
+  s += pathTag("M " + (CX - 180) + " 500 L " + CX + " 350 L " + (CX + 180) + " 500", CORAL, 14, warnAlpha);
+  s += pathTag("M " + (CX - 180) + " 1420 L " + CX + " 1570 L " + (CX + 180) + " 1420", CORAL, 14, warnAlpha);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Deep signal blue night background transition
+  s += '<rect x="0" y="0" width="1080" height="1920" fill="#000000" opacity="' + lerp(0.5, 0.0, u) + '"/>';
+
+  // Sun icon setting at top, transforming into deep signal blue atmosphere
+  var sunY = lerp(TOP + 80, TOP - 200, smooth(u));
+  s += dot(CX, sunY, 70, AMBER, lerp(0.8, 0, u));
+
+  // Loose scattered fragments organizing into clean signal blue columns
+  var organize = smooth(ramp(u, 0.2, 0.85));
+  for (var col = 0; col < 3; col++) {
+    var targetX = 270 + col * 270;
+    for (var row = 0; row < 8; row++) {
+      var targetY = TOP + 260 + row * 180;
+      // random start position
+      var startX = targetX + (rnd(col * 10 + row) - 0.5) * 600;
+      var startY = targetY + (rnd(col * 20 + row) - 0.5) * 800;
+
+      var curX = lerp(startX, targetX, organize);
+      var curY = lerp(startY, targetY, organize);
+
+      s += rrect(curX, curY, 200, 130, 18, BLUE, 0.85);
+      s += line(curX - 70, curY, curX + 70, curY, WHITE, 4, 0.6);
+    }
+  }
+
+  // Hero Phone framing the batch processing grid
+  s += heroPhone(CX, 980, 840, 1400, 2, u, BLUE, 0.35);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(1.1, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+
+  // Clean signal blue background aura
+  s += rrect(CX, 960, 900, 1600, 60, BLUE, 0.08);
+
+  // Hero Phone fully resolved into pristine new updated gear icon state
+  s += heroPhone(CX, 960, 560, 1020, 3, u, BLUE, 1);
+
+  // Waking stick figure greeting quietly from below
+  s += stickFigure(CX, 1620, 'stand', WHITE, 1);
+  // Quiet greeting wave line arc
+  s += pathTag("M " + (CX - 120) + " 1520 Q " + CX + " 1470 " + (CX + 120) + " 1520", WHITE, 8, smooth(ramp(u, 0.3, 0.8)));
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
