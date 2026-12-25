@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Search Results Change in Incognito Mode</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#4C86F0";              // System / Algorithm
+var AMBER = "#F2A93B";              // User / Desires
+var CORAL = "#FF5B5B";              // Naive / Illusion
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Stick figure helper */
+function stickman(x, y, pose, col, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  var headY = y - 110;
+  var bodyTopY = y - 76;
+  var bodyBotY = y + 20;
+
+  // Head
+  g += dot(x, headY, 22, col);
+
+  if (pose === 'type') {
+    // Torso
+    g += line(x, bodyTopY, x, bodyBotY, col, 8);
+    // Arms typing forward
+    g += line(x, bodyTopY + 15, x - 40, bodyTopY + 35, col, 7);
+    g += line(x, bodyTopY + 15, x + 40, bodyTopY + 35, col, 7);
+    // Legs standing
+    g += line(x, bodyBotY, x - 20, y + 130, col, 8);
+    g += line(x, bodyBotY, x + 20, y + 130, col, 8);
+  } else if (pose === 'scratch') {
+    g += line(x, bodyTopY, x, bodyBotY, col, 8);
+    // Arm scratching head
+    g += line(x, bodyTopY + 15, x - 35, bodyTopY - 30, col, 7);
+    g += line(x, bodyTopY + 15, x + 25, bodyTopY + 60, col, 7);
+    g += line(x, bodyBotY, x - 25, y + 130, col, 8);
+    g += line(x, bodyBotY, x + 25, y + 130, col, 8);
+  } else if (pose === 'look') {
+    g += line(x, bodyTopY, x, bodyBotY, col, 8);
+    g += line(x, bodyTopY + 15, x - 45, bodyTopY + 15, col, 7);
+    g += line(x, bodyTopY + 15, x + 45, bodyTopY + 15, col, 7);
+    g += line(x, bodyBotY, x - 20, y + 130, col, 8);
+    g += line(x, bodyBotY, x + 20, y + 130, col, 8);
+  } else {
+    // standard standing
+    g += line(x, bodyTopY, x, bodyBotY, col, 8);
+    g += line(x, bodyTopY + 15, x - 35, bodyTopY + 50, col, 7);
+    g += line(x, bodyTopY + 15, x + 35, bodyTopY + 50, col, 7);
+    g += line(x, bodyBotY, x - 20, y + 130, col, 8);
+    g += line(x, bodyBotY, x + 20, y + 130, col, 8);
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* Hero Element Morph: query pill icon (amber user-search -> blue algorithmic grid -> clear glass mirror) */
+function heroElement(uGlobal, mode, customWidth, customColor) {
+  var w = customWidth || 700;
+  var col = customColor || AMBER;
+  var h = 100;
+  var y = 340;
+  var g = '<g>';
+  
+  if (mode === 'pill') {
+    // Glowing amber search bar pill
+    g += rrect(CX, y, w, h, 50, '#111111', 0.9);
+    g += rrectStroke(CX, y, w, h, 50, col, 6, 0.95);
+    // Inner pulse lens
+    g += ring(CX - w/2 + 60, y, 22, col, 5, 0.8);
+    g += line(CX - w/2 + 76, y + 16, CX - w/2 + 105, y + 45, col, 6);
+    // Placeholder lines inside pill
+    g += line(CX - w/2 + 130, y, CX + w/2 - 60, y, WHITE, 6, 0.4);
+  } else if (mode === 'grid') {
+    // Blue algorithmic sorting grid frame
+    g += rrect(CX, y, w, h + 40, 30, '#0a1525', 0.95);
+    g += rrectStroke(CX, y, w, h + 40, 30, BLUE, 6, 0.95);
+    // Sorting nodes
+    for (var i = 0; i < 4; i++) {
+      var nx = CX - 240 + i * 160;
+      g += dot(nx, y, 12, BLUE, 0.9);
+      g += line(nx, y - 25, nx, y + 25, WHITE, 3, 0.6);
+    }
+  } else if (mode === 'mirror') {
+    // Clear glass mirror frame
+    var mw = 720, mh = 1100, my = 980;
+    g += rrect(CX, my, mw, mh, 40, '#050a14', 0.85);
+    g += rrectStroke(CX, my, mw, mh, 40, BLUE, 8, 0.9);
+    // Inner reflection sheen
+    g += pathTag("M " + (CX - mw/2 + 40) + " " + (my - mh/2 + 40) + " L " + (CX + mw/2 - 40) + " " + (my + mh/2 - 40), WHITE, 2, 0.15);
+  } else if (mode === 'lens') {
+    // Transparent glass lens callback
+    g += rrect(CX, y, w, h, 50, '#111e33', 0.9);
+    g += rrectStroke(CX, y, w, h, 50, BLUE, 6, 0.95);
+    g += ring(CX, y, 36, BLUE, 5, 0.8);
+    g += line(CX + 25, y + 25, CX + 45, y + 45, BLUE, 6);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED — Amber search bar, stickman types, neutral results stack */
+function scene1(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  // Hero element: Amber query pill
+  s += heroElement(u, 'pill', 700, AMBER);
+  
+  // Stickman typing below
+  s += stickman(CX, 620, 'type', WHITE, 1);
+  
+  // Neutral search results stacked neatly below
+  var stackY = 820;
+  for (var i = 0; i < 4; i++) {
+    var ry = stackY + i * 140;
+    var rowAlpha = clamp((u * 3) - (i * 0.2), 0, 1);
+    s += rrect(CX, ry, 700, 90, 16, '#181b22', 0.9 * rowAlpha);
+    s += rrectStroke(CX, ry, 700, 90, 16, DIM, 2, 0.5 * rowAlpha);
+    // result title line
+    s += line(CX - 280, ry - 14, CX + 150, ry - 14, WHITE, 6, 0.9 * rowAlpha);
+    // result snippet line
+    s += line(CX - 280, ry + 16, CX + 60, ry + 16, DIM, 4, 0.7 * rowAlpha);
+    // result bullet
+    s += dot(CX - 320, ry, 10, AMBER, 0.9 * rowAlpha);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO — Incognito window wipe, results reshuffle and scatter */
+function scene2(u) {
+  var s = '';
+  var wipe = smooth(ramp(u, 0.0, 0.25));
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Incognito dark background sweep
+  if (wipe > 0) {
+    s += '<rect x="0" y="0" width="' + (1080 * wipe) + '" height="1920" fill="#040810" opacity="0.98"/>';
+  }
+
+  // Hero element transforms to blue grid
+  s += heroElement(u, 'grid', 700, BLUE);
+
+  // Stickman incognito opening window pose
+  s += stickman(CX, 620, 'look', WHITE, 1);
+
+  // Reshuffled search results scattering & shifting color to blue/white
+  var stackY = 820;
+  var order = [2, 0, 3, 1]; // reshuffled indices
+  for (var i = 0; i < 4; i++) {
+    var targetIdx = order[i];
+    var startY = 820 + i * 140;
+    var finalY = 820 + targetIdx * 140;
+    var ry = lerp(startY, finalY, smooth(clamp((u - 0.15) / 0.4, 0, 1)));
+    
+    var col = (targetIdx === 0) ? BLUE : WHITE;
+    s += rrect(CX, ry, 700, 90, 16, '#101c30', 0.95);
+    s += rrectStroke(CX, ry, 700, 90, 16, col, 3, 0.9);
+    s += line(CX - 280, ry - 14, CX + 120, ry - 14, col, 6, 0.9);
+    s += line(CX - 280, ry + 16, CX + 40, ry + 16, DIM, 4, 0.7);
+    s += dot(CX - 320, ry, 10, col, 0.9);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH — Coral red confusion, floating question marks */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Hero element flashes coral red assumption
+  s += heroElement(u, 'pill', 700, CORAL);
+
+  // Stickman scratching head in confusion
+  s += stickman(CX, 620, 'scratch', WHITE, 1);
+
+  // Floating coral question marks swirling around search bar
+  for (var i = 0; i < 6; i++) {
+    var angle = u * Math.PI * 2 + (i * Math.PI / 3);
+    var qx = CX + Math.cos(angle) * (260 + (i % 2) * 50);
+    var qy = 380 + Math.sin(angle * 1.5) * 120;
+    var qAlpha = 0.5 + 0.5 * Math.sin(u * 10 + i);
+    
+    // Simple question mark glyph using paths
+    s += '<path d="M ' + (qx - 12) + ' ' + (qy - 15) + ' C ' + (qx - 12) + ' ' + (qy - 35) + ' ' + (qx + 12) + ' ' + (qy - 35) + ' ' + (qx + 12) + ' ' + (qy - 15) + ' C ' + (qx + 12) + ' ' + (qy - 2) + ' ' + qx + ' ' + (qy - 2) + ' ' + qx + ' ' + (qy + 15) + '" fill="none" stroke="' + CORAL + '" stroke-width="7" stroke-linecap="round" opacity="' + qAlpha + '"/>';
+    s += dot(qx, qy + 30, 5, CORAL, qAlpha);
+  }
+
+  // Shuffled results dimming out in confusion
+  var stackY = 820;
+  for (var i = 0; i < 4; i++) {
+    var ry = stackY + i * 140;
+    s += rrect(CX, ry, 700, 90, 16, '#181212', 0.8);
+    s += rrectStroke(CX, ry, 700, 90, 16, CORAL, 2, 0.5);
+    s += line(CX - 280, ry, CX + 100, ry, CORAL, 5, 0.6);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND — Signal blue tracking cookies & data nodes snap into place */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Hero element returns to signal blue
+  s += heroElement(u, 'grid', 700, BLUE);
+
+  // Stickman looking down at data nodes
+  s += stickman(CX, 560, 'look', WHITE, 1);
+
+  // Signal blue tracking cookies and past click trails connecting
+  var gridTop = 760;
+  for (var r = 0; r < 3; r++) {
+    for (var c = 0; c < 4; c++) {
+      var nodeX = CX - 300 + c * 200;
+      var nodeY = gridTop + r * 180;
+      var nodeAlpha = smooth(clamp((u * 2.5) - (r * 0.2 + c * 0.1), 0, 1));
+      
+      // connecting lines upward to query pill
+      if (r === 0) {
+        s += line(nodeX, nodeY - 60, CX + (c - 1.5) * 120, 390, BLUE, 3, 0.4 * nodeAlpha);
+      }
+      
+      s += ring(nodeX, nodeY, 32, BLUE, 4, nodeAlpha);
+      s += dot(nodeX, nodeY, 10, BLUE, nodeAlpha);
+      
+      // horizontal data links
+      if (c < 3) {
+        s += line(nodeX + 32, nodeY, nodeX + 168, nodeY, BLUE, 3, 0.5 * nodeAlpha);
+      }
+    }
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE — Filter bubble mirror frame reflecting past search icons */
+function scene5(u) {
+  var s = '';
+  var camZoom = lerp(1.0, 1.15, smooth(u));
+  s += '<g ' + camera(camZoom, 0, 0) + '>';
+
+  // Data nodes fold upward to form outer frame of reflection mirror
+  s += heroElement(u, 'mirror', 0, BLUE);
+
+  // Stickman inside mirror frame in warm amber filter bubble
+  s += stickman(CX, 1320, 'stand', AMBER, 0.95);
+
+  // Past search icons bouncing back inside the mirror
+  for (var i = 0; i < 5; i++) {
+    var bounceProgress = (u * 3 + i * 0.25) % 1;
+    var bx = CX - 220 + (i * 110);
+    var by = lerp(1200, 750, bounceProgress);
+    var bAlpha = Math.sin(bounceProgress * Math.PI);
+    
+    s += rrect(bx, by, 80, 44, 16, AMBER, 0.8 * bAlpha);
+    s += dot(bx - 20, by, 6, '#000', 0.9 * bAlpha);
+    s += line(bx - 5, by, bx + 25, by, '#000', 4, 0.9 * bAlpha);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE — Mirror morphs back to clear glass lens search bar */
+function scene6(u) {
+  var s = '';
+  var camZoom = lerp(1.15, 1.0, smooth(u));
+  s += '<g ' + camera(camZoom, 0, 0) + '>';
+
+  // Smooth zoom out to initial composition, query pill glowing steady signal blue
+  s += heroElement(u, 'lens', 700, BLUE);
+
+  // Stickman standing calmly viewing the transparent glass lens
+  s += stickman(CX, 620, 'stand', WHITE, 1);
+
+  // Clean callback neutral result links stacked below
+  var stackY = 820;
+  for (var i = 0; i < 3; i++) {
+    var ry = stackY + i * 140;
+    s += rrect(CX, ry, 700, 90, 16, '#0f172a', 0.9);
+    s += rrectStroke(CX, ry, 700, 90, 16, BLUE, 3, 0.8);
+    s += line(CX - 280, ry - 14, CX + 150, ry - 14, WHITE, 6, 0.9);
+    s += line(CX - 280, ry + 16, CX + 40, ry + 16, DIM, 4, 0.7);
+    s += dot(CX - 320, ry, 10, BLUE, 0.9);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

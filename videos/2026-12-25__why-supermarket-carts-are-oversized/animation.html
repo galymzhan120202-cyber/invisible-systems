@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Supermarket Carts Are So Big</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #111111; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #111111; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#111111"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 180, BOT = 1740;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#3b82f6"; // signal blue
+var AMBER = "#f59e0b"; // warm amber
+var CORAL = "#ef4444"; // coral red
+
+var DUR = 60;
+window.__duration = DUR;
+
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+function stickFigure(x, y, col, pose, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  var headY = y - 240;
+  var bodyTopY = y - 190;
+  var hipY = y - 70;
+  
+  // head
+  g += dot(x, headY, 32, col);
+  // torso
+  g += line(x, bodyTopY, x, hipY, col, 10);
+  
+  if (pose === 'walk1') {
+    g += line(x, bodyTopY + 20, x - 40, bodyTopY + 80, col, 8); // front arm back
+    g += line(x, bodyTopY + 20, x + 50, bodyTopY + 70, col, 8); // back arm reaching
+    g += line(x, hipY, x - 35, y, col, 9);                      // front leg back
+    g += line(x - 35, y, x - 55, y, col, 9);
+    g += line(x, hipY, x + 40, y, col, 9);                      // back leg forward
+    g += line(x + 40, y, x + 65, y, col, 9);
+  } else if (pose === 'walk2') {
+    g += line(x, bodyTopY + 20, x + 35, bodyTopY + 80, col, 8); 
+    g += line(x, bodyTopY + 20, x - 50, bodyTopY + 70, col, 8); 
+    g += line(x, hipY, x + 35, y, col, 9);                      
+    g += line(x + 35, y, x + 55, y, col, 9);
+    g += line(x, hipY, x - 40, y, col, 9);                      
+    g += line(x - 40, y, x - 65, y, col, 9);
+  } else if (pose === 'drop') {
+    // leaning over cart
+    g += line(x, bodyTopY, x - 40, bodyTopY + 90, col, 9);
+    g += line(x - 40, bodyTopY + 90, x - 90, bodyTopY + 60, col, 9); // arm dropping item
+    g += line(x, hipY, x - 20, y, col, 9);
+    g += line(x, hipY, x + 25, y, col, 9);
+  } else if (pose === 'slump') {
+    // slumping under heavy load, head lower, shoulders hunched
+    var slHeadY = headY + 30;
+    g = '<g opacity="' + op + '">';
+    g += dot(x, slHeadY, 32, col);
+    g += pathTag("M " + x + " " + (slHeadY + 32) + " Q " + (x + 30) + " " + (bodyTopY + 40) + " " + x + " " + hipY, col, 10);
+    g += line(x, bodyTopY + 30, x + 50, bodyTopY + 90, col, 8); // arms drooping
+    g += line(x, hipY, x - 25, y, col, 9);
+    g += line(x, hipY, x + 25, y, col, 9);
+  } else {
+    // standing tall / tap rim
+    g += line(x, bodyTopY + 20, x - 50, bodyTopY + 90, col, 8); // arm touching rim
+    g += line(x, bodyTopY + 20, x + 50, bodyTopY + 90, col, 8);
+    g += line(x, hipY, x - 20, y, col, 9);
+    g += line(x, hipY, x + 20, y, col, 9);
+  }
+  g += '</g>';
+  return g;
+}
+
+function shoppingCart(x, y, scale, col, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g transform="translate(' + x + ' ' + y + ') scale(' + scale + ')" opacity="' + op + '">';
+  // Basket wireframe - large vertical span matching 200..1700 compositional filling
+  // Main basket body: x from -220 to 220, y from -450 to -50
+  g += rrectStroke(0, -250, 440, 400, 24, col, 10, 1);
+  // Grid lines inside basket
+  for (var bx = -150; bx <= 150; bx += 75) {
+    g += line(bx, -450, bx, -50, col, 4, 0.4);
+  }
+  for (var by = -370; by <= -130; by += 80) {
+    g += line(-220, by, 220, by, col, 4, 0.4);
+  }
+  // Front child seat flap outline
+  g += rrectStroke(-120, -380, 140, 140, 12, col, 6, 0.7);
+  // Handle bar extending back and up
+  g += pathTag("M -220 -420 L -320 -520 L -360 -520", col, 12);
+  // Chassis base rails
+  g += line(-180, -50, -260, 180, col, 10);
+  g += line(180, -50, 220, 180, col, 10);
+  g += line(-260, 180, 220, 180, col, 10);
+  // Wheels
+  g += dot(-260, 210, 30, col);
+  g += dot(220, 210, 30, col);
+  g += '</g>';
+  return g;
+}
+
+function backgroundAisles(u) {
+  var s = '';
+  for (var i = 0; i < 8; i++) {
+    var ay = TOP + i * 220;
+    s += line(80, ay, 200, ay, DIM, 4, 0.15);
+    s += line(W - 200, ay, W - 80, ay, DIM, 4, 0.15);
+  }
+  // vertical shelf pillars filling the frame height
+  s += line(120, TOP, 120, BOT, DIM, 6, 0.2);
+  s += line(W - 120, TOP, W - 120, BOT, DIM, 6, 0.2);
+  return s;
+}
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  s += backgroundAisles(u);
+  
+  var figX = lerp(200, 520, smooth(u));
+  var walkCycle = Math.floor(u * 14) % 2 === 0 ? 'walk1' : 'walk2';
+  s += stickFigure(figX, 1450, WHITE, walkCycle, 1);
+  
+  var cartDrop = lerp(-400, 720, easeOut(ramp(u, 0.3, 0.7)));
+  var cartScale = lerp(0.8, 1.0, smooth(u));
+  s += shoppingCart(760, cartDrop, cartScale, BLUE, ramp(u, 0.3, 0.5));
+  
+  // store entrance sign / decorative top banner spanning wide
+  s += rrect(CX, TOP + 60, 800, 80, 20, BLUE, 0.2);
+  s += rrectStroke(CX, TOP + 60, 800, 80, 20, BLUE, 4, 0.7);
+
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  s += backgroundAisles(u);
+
+  s += shoppingCart(CX, 1000, 1.0, BLUE, 1);
+  s += stickFigure(320, 1450, WHITE, 'drop', 1);
+
+  // Small lonely items at the bottom of the giant cart basket (y around 1100 to 1250)
+  var itemAlpha = ramp(u, 0.1, 0.3);
+  // Milk carton (amber)
+  s += rrect(CX - 80, 1150, 70, 110, 12, AMBER, itemAlpha);
+  s += line(CX - 115, 1100, CX - 45, 1100, AMBER, 6, itemAlpha);
+  // Greens bunch (green/white)
+  s += rrect(CX + 60, 1180, 90, 70, 20, WHITE, itemAlpha);
+  s += pathTag("M " + (CX + 20) + " 1130 Q " + (CX + 60) + " 1100 " + (CX + 100) + " 1130", AMBER, 8, itemAlpha);
+
+  // Zoom focus indicator around the lonely items
+  var ringPulse = (Math.sin(u * Math.PI * 4) + 1) * 20;
+  s += ring(CX, 1160, 140 + ringPulse, AMBER, 3, 0.4 * (1 - u*0.3));
+
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  s += backgroundAisles(u);
+
+  s += shoppingCart(CX, 1000, 1.0, BLUE, 1);
+  s += stickFigure(320, 1450, WHITE, 'stand', 1);
+
+  // Same lonely items at bottom
+  s += rrect(CX - 80, 1150, 70, 110, 12, AMBER, 1);
+  s += rrect(CX + 60, 1180, 90, 70, 20, WHITE, 1);
+
+  // Vast empty void highlighted with coral red glow and expanding pulse rings
+  var pulseR = ramp(u, 0.2, 0.9) * 350;
+  var voidAlpha = (Math.sin(u * Math.PI * 6) * 0.3 + 0.5) * ramp(u, 0.1, 0.4);
+  s += ring(CX, 920, 180 + pulseR, CORAL, 6, Math.max(0, 0.8 - u * 0.5));
+  s += rrect(CX, 880, 360, 320, 30, CORAL, 0.15 + voidAlpha * 0.2);
+
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  s += backgroundAisles(u);
+
+  var scaleAnim = lerp(1.0, 1.5, smooth(ramp(u, 0.1, 0.7)));
+  s += shoppingCart(CX, 1050, scaleAnim, BLUE, 1);
+  
+  s += stickFigure(220, 1450, WHITE, 'stand', 1);
+
+  // Blueprint grid overlay radiating capacity increase
+  var bpAlpha = ramp(u, 0.2, 0.5) * (1 - ramp(u, 0.8, 1.0));
+  if (bpAlpha > 0) {
+    s += rrectStroke(CX, 1050, 680, 900, 40, BLUE, 4, bpAlpha);
+    for (var y = 650; y <= 1450; y += 150) {
+      s += line(180, y, W - 180, y, BLUE, 2, bpAlpha * 0.5);
+    }
+  }
+
+  // Dimension measurement bracket expanding
+  var bracketY = 520;
+  s += line(CX - 350, bracketY, CX + 350, bracketY, WHITE, 4, ramp(u, 0.3, 0.6));
+  s += line(CX - 350, bracketY - 20, CX - 350, bracketY + 20, WHITE, 4, ramp(u, 0.3, 0.6));
+  s += line(CX + 350, bracketY - 20, CX + 350, bracketY + 20, WHITE, 4, ramp(u, 0.3, 0.6));
+
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  s += backgroundAisles(u);
+
+  // Cart filled completely with coral red impulse items
+  s += shoppingCart(CX, 1050, 1.5, BLUE, 1);
+
+  var fillProgress = smooth(ramp(u, 0.1, 0.6));
+  var numItems = Math.floor(fillProgress * 18);
+  
+  for (var i = 0; i < numItems; i++) {
+    var ix = CX - 280 + (i % 5) * 135 + (i * 27) % 40;
+    var iy = 1420 - Math.floor(i / 5) * 110 - (i * 13) % 30;
+    var col = (i % 3 === 0) ? AMBER : CORAL;
+    s += rrect(ix, iy, 110, 80, 14, col, 0.95);
+  }
+
+  // Stick figure slumping under heavy weight
+  s += stickFigure(260, 1480, WHITE, 'slump', 1);
+
+  // Heavy checkout receipt ribbon trailing down
+  var rx = W - 250;
+  s += rrect(rx, 1100, 180, lerp(100, 700, fillProgress), 10, WHITE, 0.9);
+  for (var ry = 780; ry < 780 + fillProgress * 600; ry += 65) {
+    s += line(rx - 60, ry, rx + 60, ry, DIM, 4, 0.7);
+  }
+
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  s += backgroundAisles(u);
+
+  // Stable, clean transparent/white cart outline framing the final realization
+  s += shoppingCart(CX, 1050, 1.5, WHITE, 0.9);
+
+  // Stick figure standing tall, tapping rim knowingly
+  s += stickFigure(340, 1450, WHITE, 'stand', 1);
+
+  // Glowing realization pulse ring around cart rim
+  var finalPulse = (Math.sin(u * Math.PI * 3) + 1) * 30;
+  s += ring(CX, 600, 120 + finalPulse, BLUE, 4, ramp(u, 0.2, 0.8) * 0.7);
+
+  // Clean accent highlights on the handle and base
+  s += rrect(CX, 600, 240, 60, 30, BLUE, ramp(u, 0.1, 0.4) * 0.3);
+
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

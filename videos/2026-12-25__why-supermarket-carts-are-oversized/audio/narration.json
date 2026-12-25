@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You walk into the grocery store for just three quick items, grabbing a standard metal wire cart on your way past the entrance.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "You toss in a carton of milk and a single bunch of greens, but down at the bottom of the basket, they look completely lost and lonely.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You feel an odd, quiet urge to fill that empty void, assuming your basket is nearly empty because there is so much floor space left over.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "Supermarkets doubled cart capacity on purpose, knowing empty metal wire triggers an unconscious reflex to buy twice as much food.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "The price you pay for that giant frame is a heavier receipt at the checkout counter and pantry shelves full of things you never intended to grab.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Tomorrow you will walk the exact same aisles again, but this time you see the giant metal basin for the psychological trap that it truly is.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

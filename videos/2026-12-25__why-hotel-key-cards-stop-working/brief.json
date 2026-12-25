@@ -1,0 +1,15 @@
+{
+  "id": "why-hotel-key-cards-stop-working",
+  "slug": "2026-12-25__why-hotel-key-cards-stop-working",
+  "title_working": "Why Hotel Key Cards Fail",
+  "system": "security features and magnetic stripe degradation",
+  "cluster": "institutions-and-bureaucracy",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-25T13:34:17+00:00",
+  "produced_at": "2026-12-25T13:36:19+00:00",
+  "verify": "PASS",
+  "takeaway": "Hotel cards lose their data not from age, but from tiny magnetic fields in your phone and wallet scrambling the stripe.",
+  "animation_source": "llm"
+}
