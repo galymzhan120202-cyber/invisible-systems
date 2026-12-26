@@ -1,4 +1,3 @@
-{"id": "why-museum-tickets-have-entry-times", "title_working": "Why Museum Tickets Have Timed Entry", "system": "visitor flow control and preventing overcrowding", "cluster": "queues-and-waiting", "needs_stats": false, "status": "pending"}
 {"id": "why-your-phone-groups-apps-automatically", "title_working": "Why Your Phone Groups Apps Automatically", "system": "interface simplification and cognitive load reduction", "cluster": "platforms-and-layout", "needs_stats": false, "status": "pending"}
 {"id": "why-your-smart-speaker-records-you", "title_working": "Why Your Smart Speaker Listens In", "system": "wake word detection and accidental activation", "cluster": "platforms-and-algorithms", "needs_stats": false, "status": "pending"}
 {"id": "why-the-fastest-route-has-toll-booths", "title_working": "Why the Fastest Route Costs More", "system": "premium access pricing for convenience", "cluster": "pricing-and-incentives", "needs_stats": false, "status": "pending"}

@@ -1,0 +1,15 @@
+{
+  "id": "why-museum-tickets-have-entry-times",
+  "slug": "2026-12-26__why-museum-tickets-have-entry-times",
+  "title_working": "Why Museum Tickets Have Timed Entry",
+  "system": "visitor flow control and preventing overcrowding",
+  "cluster": "queues-and-waiting",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-26T12:50:23+00:00",
+  "produced_at": "2026-12-26T12:51:56+00:00",
+  "verify": "PASS",
+  "takeaway": "Timed entry replaces chaotic human gridlocks with a steady, invisible conveyor belt that protects both your experience and the exhibits.",
+  "animation_source": "llm"
+}
