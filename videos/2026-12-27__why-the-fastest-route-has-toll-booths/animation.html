@@ -1,0 +1,329 @@
+<!doctype html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why the Fastest Route Costs More</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;           // platform-safe vertical band
+var LX = 340, RX = 740;             // left / right lane x
+var CARY = 1200;                    // resting car height
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey for secondary dots
+var BLUE  = "#4C86F0";              // signal blue -> rationing barrier & filtered space
+var AMBER = "#F2A93B";              // warm amber  -> hero stickman & desired speed
+var CORAL = "#FF5B5B";              // coral red   -> naive cost assumption
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+/* hero car: wide rounded body + driver head + two wheels */
+function car(x, y, col, lookBack, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += '<rect x="' + (x - 70) + '" y="' + (y - 36) + '" width="140" height="80" rx="24" fill="none" stroke="' + col + '" stroke-width="10"/>';
+  g += dot(x, y - 62, 18, col);                       // driver head
+  g += dot(x - 44, y + 48, 12, col);                  // wheels
+  g += dot(x + 44, y + 48, 12, col);
+  if (lookBack) g += line(x, y - 62, x - 28, y - 48, WHITE, 7);
+  g += '</g>';
+  return g;
+}
+/* persistent background vertical roads spanning TOP to BOT */
+function dualRoads(opL, opR) {
+  return rrect(LX, (TOP + BOT) / 2, 120, BOT - TOP, 60, WHITE, opL) +
+         rrect(RX, (TOP + BOT) / 2, 120, BOT - TOP, 60, WHITE, opR);
+}
+function laneDashes(x, phase, col, op) {
+  var g = '', gap = 160, dash = 70, span = BOT - TOP;
+  var off = (phase % 1) * gap;
+  for (var y = TOP - gap + off; y < BOT + gap; y += gap) {
+    var a = Math.max(y, TOP), b = Math.min(y + dash, BOT);
+    if (b > a) g += line(x, a, x, b, col, 8, op);
+  }
+  return g;
+}
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ==================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += dualRoads(0.08, 0.08);
+  s += laneDashes(LX, u * 1.8, WHITE, 0.3);
+  s += laneDashes(RX, u * 0.2, WHITE, 0.1); // right lane completely clear/static
+
+  // Left lane dense cluster of white dots (heavy traffic)
+  for (var i = 0; i < 14; i++) {
+    var dy = TOP + 80 + (i * 120 + u * 200) % (BOT - TOP - 100);
+    s += dot(LX, dy, 18, DIM, 0.85);
+    s += rrectStroke(LX, dy, 70, 40, 10, WHITE, 3, 0.4);
+  }
+
+  // Right lane wide open and completely clear
+  // Fork lines at the bottom leading to both lanes
+  s += pathTag("M " + CX + " " + (BOT - 100) + " L " + LX + " " + (CARY + 100), WHITE, 8, 0.8);
+  s += pathTag("M " + CX + " " + (BOT - 100) + " L " + RX + " " + (CARY + 100), WHITE, 8, 0.8);
+
+  var bob = Math.sin(u * Math.PI * 4) * 6;
+  s += car(CX, CARY + 120 + bob, AMBER, false, 1);
+
+  // Focus indicator arrows pointing to the two paths
+  s += pathTag("M " + (CX - 60) + " " + (CARY - 20) + " L " + (LX + 30) + " " + (CARY - 100), DIM, 5, 0.6);
+  s += pathTag("M " + (CX + 60) + " " + (CARY - 20) + " L " + (RX - 30) + " " + (CARY - 100), AMBER, 5, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += dualRoads(0.08, 0.08);
+  s += laneDashes(LX, u * 1.8, WHITE, 0.3);
+  s += laneDashes(RX, u * 2.5, WHITE, 0.3);
+
+  // Dense traffic on left
+  for (var i = 0; i < 12; i++) {
+    var dy = TOP + 100 + (i * 140 + u * 250) % (BOT - TOP - 100);
+    s += dot(LX, dy, 18, DIM, 0.85);
+  }
+
+  // Car tries to steer right toward open lane
+  var steerProgress = smooth(ramp(u, 0.1, 0.5));
+  var carX = lerp(CX, RX - 80, steerProgress);
+  var carY = lerp(CARY + 60, CARY - 100, steerProgress);
+
+  s += car(carX, carY, AMBER, false, 1);
+
+  // Glowing blue barrier drops down from top of frame into the right path
+  var barrierY = lerp(TOP - 100, CARY - 220, smooth(ramp(u, 0.3, 0.7)));
+  s += rrect(RX, barrierY, 180, 50, 16, BLUE, 0.95);
+  // Coin slot on barrier
+  s += rrect(RX, barrierY, 40, 12, 4, WHITE, 0.9);
+  // Barrier support pillars
+  s += line(RX - 80, TOP, RX - 80, barrierY, BLUE, 6, 0.7);
+  s += line(RX + 80, TOP, RX + 80, barrierY, BLUE, 6, 0.7);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  // Camera zooms into road texture
+  var zoom = lerp(1.0, 1.6, smooth(u * 0.5));
+  s += '<g ' + camera(zoom, 0, 200) + '>';
+  s += dualRoads(0.12, 0.12);
+  s += laneDashes(RX, u * 1.5, WHITE, 0.4);
+
+  // Ordinary gray asphalt texture lines across right lane
+  for (var y = TOP; y < BOT; y += 80) {
+    s += line(RX - 60, y, RX + 60, y, DIM, 4, 0.6);
+  }
+
+  // Coral-red magnifying glass inspecting asphalt surface
+  var magX = RX + Math.sin(u * Math.PI * 3) * 40;
+  var magY = CARY + Math.cos(u * Math.PI * 2) * 50;
+
+  s += ring(magX, magY, 120, CORAL, 12, 0.9);
+  s += line(magX + 85, magY + 85, magX + 180, magY + 180, CORAL, 16, 0.9); // handle
+  s += dot(magX, magY, 10, CORAL, 0.8);
+
+  // Stickman inspecting near bottom
+  s += car(CX - 150, BOT - 200, AMBER, false, 1);
+  s += line(CX - 150, BOT - 262, CX - 100, BOT - 300, WHITE, 7, 0.9); // pointing arm
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += dualRoads(0.1, 0.1);
+
+  // Left lane jammed with static/slow dim dots
+  for (var i = 0; i < 16; i++) {
+    var dy = TOP + 80 + i * 110;
+    s += dot(LX, dy, 18, DIM, 0.8);
+    s += rrectStroke(LX, dy, 80, 45, 10, WHITE, 3, 0.3);
+  }
+
+  // Right lane gate mechanism with blue indicator lights pulsing
+  var gateY = 600;
+  var pulseGlow = 0.5 + 0.5 * Math.sin(u * Math.PI * 8);
+  s += rrect(RX, gateY, 200, 70, 20, BLUE, 0.9);
+  s += ring(RX - 60, gateY, 18, WHITE, 4, pulseGlow);
+  s += ring(RX + 60, gateY, 18, WHITE, 4, pulseGlow);
+
+  // Gate counter subtracting cars / filtering space
+  s += laneDashes(RX, u * 4.0, WHITE, 0.5); // fast smooth motion in right lane
+  for (var j = 0; j < 4; j++) {
+    var ry = TOP + 100 + (j * 400 + u * 800) % (BOT - TOP - 100);
+    s += dot(RX, ry, 18, AMBER, 0.95);
+    s += rrectStroke(RX, ry, 80, 45, 10, AMBER, 4, 0.8);
+  }
+
+  // Hero car cruising smoothly through the right lane
+  s += car(RX, CARY, AMBER, false, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  // Camera pans left to reveal towering stack of frustrated stick figures in left lane
+  s += '<g ' + camera(1.0, -200, 0) + '>';
+  s += dualRoads(0.12, 0.12);
+
+  // Right lane open with distant car
+  s += laneDashes(RX, u * 4.0, WHITE, 0.4);
+  s += car(RX, CARY - 200, AMBER, false, 0.8);
+
+  // Towering stack of frustrated stick figures / cars in left lane
+  var stackHeight = 22;
+  var baseY = BOT - 150;
+  for (var i = 0; i < stackHeight; i++) {
+    var sy = baseY - i * 70;
+    var col = i > 14 ? CORAL : DIM;
+    s += rrect(LX, sy, 100, 56, 14, col, 0.9);
+    s += dot(LX, sy - 35, 14, WHITE, 0.9); // driver head
+  }
+
+  // Hero stickman looking back from right lane to left tower
+  s += car(RX, CARY + 200, AMBER, true, 1);
+  s += line(RX, CARY + 138, LX + 80, CARY + 100, WHITE, 6, 0.8); // pointing line across
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  // Smooth zoom forward through the toll gate into an open horizon
+  var zoom = lerp(1.0, 1.8, smooth(u));
+  var liftY = lerp(0, 600, smooth(u));
+  s += '<g ' + camera(zoom, 0, liftY) + '>';
+
+  s += dualRoads(0.15, 0.15);
+  s += laneDashes(RX, u * 6.0, WHITE, 0.6);
+
+  // Toll gate lifting up
+  var gateY = 600 - smooth(ramp(u, 0.1, 0.4)) * 300;
+  s += rrect(RX, gateY, 200, 70, 20, BLUE, 0.9);
+  s += line(RX - 100, gateY, RX - 180, gateY, WHITE, 8, 0.9); // lifted arm
+
+  // Left lane gridlock fading into distance
+  for (var i = 0; i < 15; i++) {
+    var dy = TOP + 100 + i * 110;
+    s += rrect(LX, dy, 90, 50, 12, CORAL, 0.6);
+  }
+
+  // Hero car paying coin and rocketing through empty lane smoothly
+  var carY = lerp(CARY + 200, TOP + 200, smooth(u));
+  s += car(RX, carY, AMBER, false, 1);
+
+  // Glowing horizon finish line / open space
+  s += line(LX - 100, TOP, RX + 100, TOP, WHITE, 10, 0.9);
+  s += ring(RX, TOP, 80 + u * 200, WHITE, 4, clamp(1 - u, 0, 1));
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

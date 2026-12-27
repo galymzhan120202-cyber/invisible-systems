@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Your Phone Groups Apps Automatically</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#4C86F0";  // algorithm clusters / grid structure
+var AMBER = "#F2A93B";  // user icons / intent / hero icon
+var CORAL = "#FF5B5B";  // scattered chaos / manual friction
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* stick figure helper */
+function stickman(x, y, pose, scale, col, op) {
+  col = col || WHITE;
+  scale = scale || 1;
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '" transform="translate(' + x + ' ' + y + ') scale(' + scale + ')">';
+  g += dot(0, -180, 28, col); // head
+  g += line(0, -152, 0, -60, col, 8); // torso
+  
+  if (pose === 'swipe') {
+    g += line(0, -130, -70, -150, col, 8); // left arm swiping
+    g += line(0, -130, 60, -90, col, 8);
+    g += line(0, -60, -35, 30, col, 8);
+    g += line(0, -60, 35, 30, col, 8);
+  } else if (pose === 'drag') {
+    g += line(0, -130, 70, -130, col, 8); // right arm reaching
+    g += line(0, -130, -50, -90, col, 8);
+    g += line(0, -60, -30, 30, col, 8);
+    g += line(0, -60, 40, 30, col, 8);
+  } else if (pose === 'scratch') {
+    g += line(0, -130, -30, -180, col, 8); // arm up scratching head
+    g += line(0, -130, 50, -90, col, 8);
+    g += line(0, -60, -25, 30, col, 8);
+    g += line(0, -60, 25, 30, col, 8);
+  } else if (pose === 'nod') {
+    g += line(0, -130, -50, -100, col, 8);
+    g += line(0, -130, 50, -100, col, 8);
+    g += line(0, -60, -20, 30, col, 8);
+    g += line(0, -60, 20, 30, col, 8);
+  } else {
+    // default standing
+    g += line(0, -130, -50, -100, col, 8);
+    g += line(0, -130, 50, -100, col, 8);
+    g += line(0, -60, -30, 30, col, 8);
+    g += line(0, -60, 30, 30, col, 8);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* persistent hero icon: glowing amber app square */
+function heroIcon(x, y, scale, op) {
+  scale = scale || 1;
+  op = (op == null ? 1 : op);
+  var sz = 80 * scale;
+  var g = '<g opacity="' + op + '">';
+  g += rrect(x, y, sz, sz, 20, AMBER, 0.2);
+  g += rrectStroke(x, y, sz, sz, 20, AMBER, 6, 0.95);
+  // inner glyph: a glowing white dot with crosshairs
+  g += dot(x, y, 12, WHITE, 0.95);
+  g += ring(x, y, sz * 0.32, WHITE, 3, 0.5);
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES (0 to 60s)
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  // Phone outline boundary (large vertical container spanning top to bottom)
+  var phoneW = 720, phoneH = 1520;
+  var phoneX = CX, phoneY = (TOP + BOT) / 2 + 20;
+  s += rrectStroke(phoneX, phoneY, phoneW, phoneH, 50, DIM, 6, 0.4);
+  s += rrect(phoneX, phoneY, phoneW, phoneH, 50, '#0a0d14', 0.95);
+
+  // Scattered chaotic random dots & coral app icons inside phone
+  for (var i = 0; i < 28; i++) {
+    var rx = phoneX - 280 + rnd(i) * 560;
+    var ry = phoneY - 620 + rnd(i + 15) * 1240;
+    var drift = Math.sin(u * Math.PI * 4 + i) * 15;
+    s += rrect(rx + drift, ry, 64, 64, 14, (i % 3 === 0 ? CORAL : DIM), 0.75);
+  }
+
+  // Persistent Hero Icon starting as a restless dot/icon being sought
+  var heroX = phoneX + Math.sin(u * Math.PI * 6) * 120;
+  var heroY = phoneY - 200 + Math.cos(u * Math.PI * 4) * 80;
+  s += heroIcon(heroX, heroY, 1.1, 1);
+
+  // Stickman swiping across
+  var stickX = CX + Math.sin(u * Math.PI * 2) * 60;
+  s += stickman(stickX, BOT - 180, 'swipe', 1.1, WHITE, 1);
+
+  // Swipe gesture arc trail
+  s += pathTag("M " + (stickX - 120) + " " + (BOT - 320) + " Q " + stickX + " " + (BOT - 380) + " " + (stickX + 120) + " " + (BOT - 320), AMBER, 6, 0.8 * (0.5 + 0.5 * Math.sin(u * Math.PI * 3)));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO */
+function scene2(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.08, smooth(u));
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+
+  var phoneW = 740, phoneH = 1540;
+  var phoneX = CX, phoneY = (TOP + BOT) / 2 + 10;
+  s += rrectStroke(phoneX, phoneY, phoneW, phoneH, 50, BLUE, 8, 0.5);
+  s += rrect(phoneX, phoneY, phoneW, phoneH, 50, '#080b12', 0.98);
+
+  // Manual messy boxes trying to hold items
+  for (var b = 0; b < 4; b++) {
+    var bx = phoneX + (b % 2 === 0 ? -180 : 180);
+    var by = phoneY - 350 + Math.floor(b / 2) * 500;
+    s += rrectStroke(bx, by, 240, 200, 24, CORAL, 4, 0.6);
+  }
+
+  // Coral icons bouncing in and out of boxes (manual friction)
+  for (var i = 0; i < 12; i++) {
+    var bIdx = i % 4;
+    var targetX = phoneX + (bIdx % 2 === 0 ? -180 : 180);
+    var targetY = phoneY - 350 + Math.floor(bIdx / 2) * 500;
+    var bounceOff = Math.sin(u * Math.PI * 5 + i) * 60 * (1 - u);
+    s += rrect(targetX + bounceOff, targetY + bounceOff * 0.5, 54, 54, 12, CORAL, 0.85);
+  }
+
+  // Persistent Hero Icon being dragged toward a box
+  var dragX = lerp(phoneX - 100, phoneX - 180, smooth(u));
+  var dragY = lerp(phoneY + 200, phoneY - 350, smooth(u));
+  s += heroIcon(dragX, dragY, 1.0, 1);
+
+  // Stickman trying to tidy
+  s += stickman(CX + 80, BOT - 200, 'drag', 1.1, WHITE, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, Math.sin(u * Math.PI * 3) * 10) + '>';
+
+  var phoneW = 740, phoneH = 1540;
+  var phoneX = CX, phoneY = (TOP + BOT) / 2 + 10;
+  s += rrectStroke(phoneX, phoneY, phoneW, phoneH, 50, DIM, 6, 0.4);
+  s += rrect(phoneX, phoneY, phoneW, phoneH, 50, '#06090e', 0.98);
+
+  // Floating red question marks / confusion symbols
+  for (var q = 0; q < 6; q++) {
+    var qx = phoneX - 220 + rnd(q) * 440;
+    var qy = phoneY - 400 + (q * 160) - ((u * 200) % 200);
+    s += ring(qx, qy, 35, CORAL, 4, 0.7);
+    s += dot(qx, qy + 15, 6, CORAL, 0.8);
+    s += pathTag("M " + (qx - 15) + " " + (qy - 15) + " Q " + qx + " " + (qy - 35) + " " + (qx + 15) + " " + (qy - 15), CORAL, 4, 0.8);
+  }
+
+  // Persistent Hero Icon floating amid confusion
+  var heroX = phoneX + Math.sin(u * Math.PI * 4) * 40;
+  var heroY = phoneY + Math.cos(u * Math.PI * 3) * 40;
+  s += heroIcon(heroX, heroY, 1.0, 0.9);
+
+  // Stickman scratching head beneath cloud of confusion
+  s += stickman(CX, BOT - 200, 'scratch', 1.1, WHITE, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND */
+function scene4(u) {
+  var s = '';
+  var pullBack = lerp(1.08, 1.0, smooth(u));
+  s += '<g ' + camera(pullBack, 0, 0) + '>';
+
+  var phoneW = 760, phoneH = 1560;
+  var phoneX = CX, phoneY = (TOP + BOT) / 2;
+  s += rrectStroke(phoneX, phoneY, phoneW, phoneH, 50, BLUE, 10, 0.8);
+  s += rrect(phoneX, phoneY, phoneW, phoneH, 50, '#050a14', 0.98);
+
+  // Signal blue sorting grid sweeping downward, locking into clean folders
+  var sweep = smooth(ramp(u, 0.0, 0.6));
+  var gridYOffset = lerp(-600, 0, sweep);
+
+  for (var r = 0; r < 4; r++) {
+    for (var c = 0; c < 3; c++) {
+      var gx = phoneX - 220 + c * 220;
+      var gy = phoneY - 400 + r * 280 + gridYOffset;
+      // Folder container
+      s += rrect(gx, gy, 180, 220, 28, BLUE, 0.22);
+      s += rrectStroke(gx, gy, 180, 220, 28, BLUE, 4, 0.7);
+
+      // Icons inside sorted neatly
+      s += rrect(gx, gy - 40, 110, 36, 8, DIM, 0.6);
+      s += dot(gx - 50, gy - 40, 12, WHITE, 0.8);
+    }
+  }
+
+  // Persistent Hero Icon snapping cleanly into top-left primary folder slot
+  var targetHeroX = phoneX - 220;
+  var targetHeroY = phoneY - 400;
+  var heroX = lerp(phoneX, targetHeroX, sweep);
+  var heroY = lerp(phoneY - 600, targetHeroY, sweep);
+  s += heroIcon(heroX, heroY, 1.0, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  var phoneW = 760, phoneH = 1560;
+  var phoneX = CX, phoneY = (TOP + BOT) / 2;
+  s += rrectStroke(phoneX, phoneY, phoneW, phoneH, 50, BLUE, 8, 0.7);
+  s += rrect(phoneX, phoneY, phoneW, phoneH, 50, '#04070d', 0.98);
+
+  // Simplified, low-cognitive-load view (larger primary clusters, fewer clutter)
+  for (var i = 0; i < 3; i++) {
+    var clusterY = phoneY - 360 + i * 360;
+    s += rrect(phoneX, clusterY, 600, 260, 36, BLUE, 0.18);
+    s += rrectStroke(phoneX, clusterY, 600, 260, 36, BLUE, 5, 0.8);
+    
+    // Internal miniature items merging into single simplified representations
+    s += rrect(phoneX - 180, clusterY, 120, 120, 24, DIM, 0.5);
+    s += rrect(phoneX, clusterY, 120, 120, 24, DIM, 0.5);
+    s += rrect(phoneX + 180, clusterY, 120, 120, 24, DIM, 0.5);
+  }
+
+  // Stickman's brain icon glowing warm amber
+  var brainX = CX - 300, brainY = TOP + 240;
+  s += ring(brainX, brainY, 70, AMBER, 5, 0.8);
+  s += pathTag("M " + (brainX - 35) + " " + (brainY + 20) + " Q " + brainX + " " + (brainY - 60) + " " + (brainX + 35) + " " + (brainY + 20), AMBER, 6, 0.9);
+  s += dot(brainX, brainY - 10, 16, AMBER, 0.95);
+
+  // Persistent Hero Icon glowing and sliding smoothly into primary folder
+  s += heroIcon(phoneX - 180, phoneY - 360, 1.2, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  var phoneW = 760, phoneH = 1560;
+  var phoneX = CX, phoneY = (TOP + BOT) / 2;
+  s += rrectStroke(phoneX, phoneY, phoneW, phoneH, 50, BLUE, 8, 0.9);
+  s += rrect(phoneX, phoneY, phoneW, phoneH, 50, '#03050a', 0.98);
+
+  // Final calm, clean automated layout
+  for (var r = 0; r < 3; r++) {
+    for (var c = 0; c < 2; c++) {
+      var gx = phoneX - 180 + c * 360;
+      var gy = phoneY - 320 + r * 380;
+      s += rrect(gx, gy, 280, 280, 40, BLUE, 0.2);
+      s += rrectStroke(gx, gy, 280, 280, 40, BLUE, 6, 0.85);
+    }
+  }
+
+  // Persistent Hero Icon pulsing once in signal blue / amber finish
+  var pulseScale = 1.0 + Math.sin(u * Math.PI * 4) * 0.15 * (1 - u);
+  s += heroIcon(phoneX - 180, phoneY - 320, pulseScale, 1);
+  s += ring(phoneX - 180, phoneY - 320, 90 + Math.sin(u * Math.PI * 3) * 20, BLUE, 4, 0.8 * (1 - u));
+
+  // Stickman nodding calmly at bottom
+  s += stickman(CX, BOT - 180, 'nod', 1.1, WHITE, 1);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  var stage = document.getElementById("stage");
+  if (stage) {
+    stage.innerHTML = SCENES[idx](u);
+  }
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+
+function boot() {
+  render(0);
+  window.__ready = true;
+}
+
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else {
+  boot();
+}
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

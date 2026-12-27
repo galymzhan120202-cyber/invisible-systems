@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You talk quietly in your living room, trusting the little glowing cylinder sitting on your coffee table to mind its own business.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "You just want to check the weather, but behind that neat metal mesh, an invisible loop of local microchips is running every single second.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You assume it waits in total silence, waiting for your exact voice, but a naive model would miss every casual variation in pitch and tone.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "Instead, it matches phonemes locally, dumping audio buffers instantly until a loose phonetic match triggers the main system into life.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "The cost of this convenience is false triggers, where a stray TV syllable or cough mimics the exact acoustic shape of your wake word.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Same cylinder on your table tomorrow, but now you hear the silent local engine spinning behind every quiet word you speak.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

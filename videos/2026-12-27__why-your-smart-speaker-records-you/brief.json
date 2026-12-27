@@ -1,0 +1,15 @@
+{
+  "id": "why-your-smart-speaker-records-you",
+  "slug": "2026-12-27__why-your-smart-speaker-records-you",
+  "title_working": "Why Your Smart Speaker Listens In",
+  "system": "wake word detection and accidental activation",
+  "cluster": "platforms-and-algorithms",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-27T13:03:00+00:00",
+  "produced_at": "2026-12-27T13:04:35+00:00",
+  "verify": "PASS",
+  "takeaway": "Your smart speaker is not recording your whole life, but its constant local listening means everyday sounds can easily masquerade as its wake word.",
+  "animation_source": "llm"
+}

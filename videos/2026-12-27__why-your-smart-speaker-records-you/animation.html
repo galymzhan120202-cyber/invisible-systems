@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Your Smart Speaker Listens In</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#4C86F0";
+var AMBER = "#F2A93B";
+var CORAL = "#FF5B5B";
+
+var DUR = 60;
+window.__duration = DUR;
+
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 -
+ (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* Hero smart speaker pod, transforming across scenes */
+function speakerPod(x, y, mode, u) {
+  var g = '';
+  if (mode === 1) {
+    // Simple glowing pod on coffee table
+    g += rrect(x, y + 100, 320, 24, 12, DIM, 0.8); // table
+    g += rrect(x, y, 120, 240, 40, WHITE, 0.9);
+    g += ring(x, y - 90, 35, AMBER, 6, 0.9);
+    g += dot(x, y - 90, 12, AMBER, 1);
+  } else if (mode === 2) {
+    // Opening up with internal scrolling audio waveforms
+    g += rrect(x, y + 100, 320, 24, 12, DIM, 0.8);
+    g += rrect(x - 50, y, 70, 240, 25, WHITE, 0.85);
+    g += rrect(x + 50, y, 70, 240, 25, WHITE, 0.85);
+    // internal blue wave belt
+    g += rrect(x, y, 60, 200, 15, BLUE, 0.35);
+    for (var i = -3; i <= 3; i++) {
+      var wy = y + i * 30 + ((u * 60) % 30);
+      g += line(x - 20, wy, x + 20, wy, BLUE, 4, 0.8);
+    }
+  } else if (mode === 3) {
+    // Rigid coral red filter blocking erratic waves
+    g += rrect(x, y, 140, 260, 30, BLUE, 0.2);
+    g += rrectStroke(x, y, 150, 270, 35, CORAL, 6, 0.9);
+    // blocked wave bouncing
+    var bx = x - 180 + ((u * 200) % 180);
+    g += pathTag("M " + (bx - 40) + " " + (y + 40) + " Q " + (bx - 20) + " " + (y + 20) + " " + bx + " " + (y + 40), CORAL, 6, 0.9);
+    g += line(x - 75, y - 80, x - 75, y + 80, CORAL, 8, 0.9);
+  } else if (mode === 4) {
+    // Signal blue rings snapping into place
+    g += rrect(x, y, 160, 280, 40, BLUE, 0.25);
+    g += ring(x, y - 60, 45, BLUE, 8, 0.9);
+    g += ring(x, y, 55, BLUE, 8, 0.9);
+    g += ring(x, y + 60, 45, BLUE, 8, 0.9);
+    g += dot(x, y, 18, WHITE, 0.95);
+  } else if (mode === 5) {
+    // Collision sparks & coral red mismatch clusters
+    g += rrect(x, y, 160, 280, 40, CORAL, 0.25);
+    for (var s = 0; s < 6; s++) {
+      var ang = s * Math.PI / 3 + u * 6;
+      var sx = x + Math.cos(ang) * 70;
+      var sy = y + Math.sin(ang) * 70;
+      g += line(x, y, sx, sy, CORAL, 6, 0.85);
+      g += dot(sx, sy, 10, WHITE, 0.9);
+    }
+    g += ring(x, y, 90, CORAL, 5, 0.8);
+  } else if (mode === 6) {
+    // Return + translucent blue listening boundary aura
+    g += rrect(x, y + 100, 320, 24, 12, DIM, 0.8);
+    g += rrect(x, y, 120, 240, 40, WHITE, 0.9);
+    g += ring(x, y, 150, BLUE, 4, 0.4 + 0.2 * Math.sin(u * Math.PI * 4));
+    g += ring(x, y, 220, BLUE, 2, 0.2 + 0.1 * Math.sin(u * Math.PI * 4));
+    g += ring(x, y - 90, 35, BLUE, 6, 0.9);
+    g += dot(x, y - 90, 12, BLUE, 1);
+  }
+  return g;
+}
+
+/* Stick figure user */
+function userFigure(x, y, col, pose) {
+  var g = '';
+  // head
+  g += dot(x, y - 120, 28, col, 0.95);
+  // body
+  g += line(x, y - 92, x, y + 20, col, 8);
+  if (pose === 1) {
+    // sitting / leaning forward speaking
+    g += line(x, y - 70, x - 40, y - 20, col, 7);
+    g += line(x - 40, y - 20, x - 60, y + 10, col, 7);
+    g += line(x, y + 20, x - 30, y + 140, col, 8);
+    g += line(x - 30, y + 140, x - 60, y + 140, col, 8);
+  } else if (pose === 2) {
+    // standing / looking attentive
+    g += line(x, y - 70, x + 40, y - 30, col, 7);
+    g += line(x, y + 20, x - 25, y + 150, col, 8);
+    g += line(x, y + 20, x + 25, y + 150, col, 8);
+  }
+  return g;
+}
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // living room ambient backdrop lines
+  s += line(100, BOT - 100, 980, BOT - 100, DIM, 3, 0.3);
+  s += line(200, TOP + 200, 200, BOT - 100, DIM, 2, 0.2);
+  s += line(880, TOP + 200, 880, BOT - 100, DIM, 2, 0.2);
+
+  s += userFigure(320, 1300, AMBER, 1);
+  s += speakerPod(720, 1240, 1, u);
+
+  // quiet speech waves toward speaker
+  for (let i = 0; i < 3; i++) {
+    var p = (u * 2 + i * 0.33) % 1;
+    var wx = lerp(380, 640, p);
+    var wy = 1200 - Math.sin(p * Math.PI) * 40;
+    s += dot(wx, wy, lerp(4, 12, p), AMBER, 1 - p);
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.12, smooth(u * 0.5));
+  s += '<g ' + camera(scale, 0, -40 * smooth(u)) + '>';
+  s += userFigure(280, 1300, AMBER, 2);
+  s += speakerPod(720, 1240, 2, u);
+
+  // background microchip local loops
+  for (let i = 0; i < 8; i++) {
+    var lx = 150 + i * 110;
+    var ly = TOP + 250 + (rnd(i) * 100);
+    s += rrectStroke(lx, ly, 80, 50, 10, BLUE, 3, 0.3 + 0.3 * Math.sin(u * 10 + i));
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.12, 60, -20) + '>';
+  s += speakerPod(640, 1240, 3, u);
+
+  // erratic sound waves tested against filter
+  for (let i = 0; i < 5; i++) {
+    var px = 200 + ((u * 400 + i * 120) % 600);
+    var py = 1240 + Math.sin(px * 0.02) * 50;
+    s += dot(px, py, 10, CORAL, 0.85);
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += speakerPod(540, 1180, 4, u);
+
+  // Signal blue rings snapping and dumping buffers
+  for (let i = 0; i < 6; i++) {
+    var ringR = 120 + i * 70 + ((u * 150) % 70);
+    s += ring(540, 1180, ringR, BLUE, 4, clamp(1.2 - ringR / 400, 0, 0.8));
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  var shake = Math.sin(u * 50) * 4 * (1 - u);
+  s += '<g ' + camera(1.15, shake, 50) + '>';
+  s += speakerPod(540, 1200, 5, u);
+
+  // False trigger sparks / mismatch clusters
+  for (let i = 0; i < 10; i++) {
+    var ang = rnd(i) * Math.PI * 2;
+    var dist = 120 + rnd(i + 15) * 250 * ((u * 3) % 1);
+    s += dot(540 + Math.cos(ang) * dist, 1200 + Math.sin(ang) * dist, 12, CORAL, 1 - ((u * 3) % 1));
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(1.15, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, lerp(50, 0, smooth(u))) + '>';
+  s += userFigure(320, 1300, AMBER, 1);
+  s += speakerPod(720, 1240, 6, u);
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
