@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You walk up to the checkout counter holding two different discount vouchers for the exact same item, eager to combine them for a massive bargain.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "You slide both slips across the scanner, but the register immediately flashes a stubborn error and refuses to accept the second code.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "At first, you might suspect greedy corporate rules or lazy software engineers trying to ruin your clever little shopping strategy.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "The hidden mechanism is the retail margin limit, where each discount chips away at the fixed wholesale cost until profit vanishes entirely.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "Allowing stacked promotions would force the store to sell goods below cost, turning a routine transaction into an immediate financial loss.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Next time a register blocks your double discount, you will see the protective margin wall keeping the store in business.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

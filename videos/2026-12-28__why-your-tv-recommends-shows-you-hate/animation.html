@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Your TV Recommends Bad Shows</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> recommendation algorithm
+var AMBER = "#F2A93B";              // warm amber  -> viewer comfort / desire
+var CORAL = "#FF5B5B";              // coral red   -> polarizing friction / rage clicks
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* persistent hero element: Viewer + Couch + Remote/Node morphing top-to-bottom */
+function viewerSceneBase(op) {
+  op = (op == null ? 0.2 : op);
+  return rrect(CX, 1400, 700, 200, 60, AMBER, op);
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED — Relaxed viewer on couch holding remote looking at blank display */
+function scene1(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Large screen display frame
+  s += rrectStroke(CX, 600, 800, 650, 24, WHITE, 8, 0.85);
+  s += rrect(CX, 600, 780, 630, 20, DIM, 0.08);
+  // Couch
+  s += rrect(CX, 1420, 760, 240, 80, AMBER, 0.35);
+  s += rrect(CX, 1340, 700, 100, 40, AMBER, 0.65);
+  s += rrect(CX - 320, 1370, 80, 180, 30, AMBER, 0.5);
+  s += rrect(CX + 320, 1370, 80, 180, 30, AMBER, 0.5);
+  
+  // Stick figure viewer relaxing
+  var headX = CX - 60, headY = 1260;
+  s += dot(headX, headY, 26, WHITE, 0.95);                    // head
+  s += line(headX, headY + 26, headX - 80, 1380, WHITE, 10);    // torso reclining
+  s += line(headX - 80, 1380, headX - 180, 1450, WHITE, 9);   // legs
+  s += line(headX - 40, 1310, headX + 60, 1340, WHITE, 9);    // arm holding remote
+  
+  // Remote icon in hand
+  s += rrect(headX + 75, 1345, 30, 60, 10, AMBER, 0.95);
+  s += dot(headX + 75, 1330, 4, WHITE, 0.9);
+  
+  // Gentle amber ambient glow on screen edges
+  s += rrectStroke(CX, 600, 820, 670, 28, AMBER, 3, 0.3 + 0.2 * Math.sin(u * Math.PI * 2));
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO — Screen bursts open with chaotic posters / bad recommendations */
+function scene2(u) {
+  var s = '';
+  var shake = Math.sin(u * 50) * 4 * (1 - u);
+  s += '<g ' + camera(1.0, shake, 0) + '>';
+  // Exploding screen container
+  s += rrect(CX, 600, 840, 680, 28, BLUE, 0.25);
+  s += rrectStroke(CX, 600, 840, 680, 28, BLUE, 8, 0.9);
+  
+  // Swarming poster boxes (mix of coral and blue)
+  var nPosters = 14;
+  for (var i = 0; i < nPosters; i++) {
+    var px = CX + (rnd(i) - 0.5) * 700;
+    var py = 600 + (rnd(i + 10) - 0.5) * 500;
+    var pCol = (i % 2 === 0) ? CORAL : BLUE;
+    var pScale = 0.5 + rnd(i + 20) * 0.8;
+    s += rrect(px, py, 160 * pScale, 100 * pScale, 12, pCol, 0.85);
+    s += line(px - 50, py, px + 50, py, WHITE, 6, 0.6); // abstract poster line art
+  }
+  
+  // Couch & Viewer reacting
+  s += rrect(CX, 1420, 760, 240, 80, AMBER, 0.35);
+  s += rrect(CX, 1340, 700, 100, 40, AMBER, 0.65);
+  var headX = CX - 20, headY = 1240;
+  s += dot(headX, headY, 26, WHITE, 0.95);                    // head sitting upright now
+  s += line(headX, headY + 26, headX, 1380, WHITE, 10);         // upright torso
+  s += line(headX, 1380, headX - 60, 1470, WHITE, 9);
+  s += line(headX, 1380, headX + 60, 1470, WHITE, 9);
+  s += line(headX, 1310, headX + 110, 1280, WHITE, 9);       // arm pointing at screen in shock
+  
+  // Action lines shooting from screen to viewer
+  s += line(CX - 200, 900, headX, headY, CORAL, 6, 0.6);
+  s += line(CX + 200, 900, headX, headY, BLUE, 6, 0.6);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH — Frantic button tapping, coral question marks spiral */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Interface grid background
+  s += rrect(CX, 600, 840, 680, 28, DIM, 0.15);
+  s += rrectStroke(CX, 600, 840, 680, 28, WHITE, 6, 0.4);
+
+  // Grid items in screen
+  for (var r = 0; r < 3; r++) {
+    for (var c = 0; c < 3; c++) {
+      var gx = CX - 260 + c * 260;
+      var gy = 420 + r * 200;
+      s += rrect(gx, gy, 220, 160, 16, BLUE, 0.3);
+      s += rrectStroke(gx, gy, 220, 160, 16, BLUE, 4, 0.6);
+    }
+  }
+
+  // Giant hand & remote hero element focused in foreground
+  var handX = CX + 120, handY = 1220;
+  s += rrect(handX, handY, 140, 280, 40, AMBER, 0.95);        // remote body
+  // Glowing buttons on remote
+  for (var b = 0; b < 5; b++) {
+    var btnCol = (b === 2) ? CORAL : WHITE;
+    s += rrect(handX, handY - 90 + b * 45, 80, 26, 8, btnCol, 0.9);
+  }
+
+  // Coral question marks / friction symbols spiraling out
+  var nQ = 6;
+  for (var i = 0; i < nQ; i++) {
+    var qPhase = (u * 2.5 + i / nQ) % 1;
+    var qAngle = i * (Math.PI / 3) + u * Math.PI * 2;
+    var qDist = lerp(80, 550, qPhase);
+    var qx = handX + Math.cos(qAngle) * qDist;
+    var qy = handY - 200 + Math.sin(qAngle) * qDist * 0.7;
+    
+    s += ring(qx, qy, 30 * qPhase, CORAL, 6, (1 - qPhase) * 0.85);
+    s += dot(qx, qy, 8, CORAL, (1 - qPhase) * 0.9);
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND — Pull back through remote to reveal signal-blue algorithmic gear mesh */
+function scene4(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.3, smooth(u));
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+  
+  // Background display box interior transformed into gear mesh
+  s += rrect(CX, 960, 960, 1560, 40, BLUE, 0.2);
+  s += rrectStroke(CX, 960, 960, 1560, 40, BLUE, 8, 0.8);
+
+  // Rotating algorithmic cogs & node connections
+  var nCogs = 7;
+  for (var i = 0; i < nCogs; i++) {
+    var cx = CX + (rnd(i) - 0.5) * 600;
+    var cy = 400 + i * 200 + Math.sin(u * Math.PI * 2 + i) * 30;
+    var cogR = 120 + rnd(i + 5) * 80;
+    
+    s += ring(cx, cy, cogR, BLUE, 16, 0.7);
+    s += ring(cx, cy, cogR * 0.6, BLUE, 8, 0.5);
+    
+    // Cog teeth / spokes
+    for (var a = 0; a < 8; a++) {
+      var ang = a * (Math.PI / 4) + u * Math.PI * (i % 2 === 0 ? 1 : -1);
+      s += line(cx, cy, cx + Math.cos(ang) * cogR, cy + Math.sin(ang) * cogR, BLUE, 10, 0.7);
+    }
+  }
+
+  // Glowing tethers hooking onto viewer's eye line
+  var eyeX = CX, eyeY = 400;
+  s += dot(eyeX, eyeY, 30, WHITE, 0.95);
+  for (var t = 0; t < 5; t++) {
+    var tx = CX + (t - 2) * 200;
+    var ty = 1200;
+    s += pathTag("M " + eyeX + " " + eyeY + " Q " + (eyeX + (tx - eyeX) * 0.5) + " " + (eyeY + 200) + " " + tx + " " + ty, CORAL, 8, 0.85);
+    s += ring(tx, ty, 25 + Math.sin(u * 20 + t) * 8, CORAL, 6, 0.9);
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE — Cogs jam and stack into a towering red pillar of metric friction */
+function scene5(u) {
+  var s = '';
+  var dropY = lerp(-150, 0, smooth(ramp(u, 0.0, 0.3)));
+  s += '<g ' + camera(1.0, 0, dropY) + '>';
+  
+  s += rrect(CX, 960, 960, 1560, 40, BLUE, 0.1);
+  s += rrectStroke(CX, 960, 960, 1560, 40, BLUE, 6, 0.4);
+
+  // Towering stack of red coral friction metric bars
+  var nBars = 12;
+  var progress = smooth(ramp(u, 0.05, 0.85)) * nBars;
+  var stackedCount = Math.floor(progress);
+
+  var baseY = 1600;
+  for (var i = 0; i < nBars; i++) {
+    var barY = baseY - i * 110;
+    var barW = 700 - (i % 3) * 60;
+    if (i < stackedCount) {
+      s += rrect(CX, barY, barW, 90, 16, CORAL, 0.92);
+      s += rrectStroke(CX, barY, barW, 90, 16, WHITE, 4, 0.5);
+      // Metric readout lines inside block
+      s += line(CX - barW * 0.3, barY, CX + barW * 0.3, barY, WHITE, 4, 0.6);
+    } else if (i === stackedCount) {
+      // Falling block animation
+      var fp = progress - stackedCount;
+      var flyY = lerp(200, barY, easeOut(fp));
+      s += rrect(CX, flyY, barW, 90, 16, CORAL, 0.95);
+      s += rrectStroke(CX, flyY, barW, 90, 16, WHITE, 4, 0.7);
+    }
+  }
+
+  // Couch crushed at bottom under tower
+  s += rrect(CX, 1720, 800, 160, 40, AMBER, 0.6);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE — Stand up, turn back, drop remote in drawer, screen fades */
+function scene6(u) {
+  var s = '';
+  var pullBack = lerp(1.0, 0.9, smooth(u));
+  s += '<g ' + camera(pullBack, 0, 0) + '>';
+
+  // Room background / dark screen silhouette
+  s += rrect(CX, 700, 840, 900, 32, DIM, 0.12);
+  s += rrectStroke(CX, 700, 840, 900, 32, WHITE, 4, 0.25);
+  
+  // Screen fading to black / off state
+  var fadeScreen = smooth(ramp(u, 0.0, 0.4));
+  s += rrect(CX, 700, 820, 880, 28, "#000000", fadeScreen * 0.95);
+
+  // Couch
+  s += rrect(CX, 1550, 760, 200, 60, AMBER, 0.3);
+
+  // Stick figure standing up & turning away
+  var standProg = smooth(ramp(u, 0.1, 0.45));
+  var figX = lerp(CX - 150, CX - 200, standProg);
+  var figY = lerp(1420, 1350, standProg);
+
+  // Body line vertical (standing)
+  s += dot(figX, figY - 90, 24, WHITE, 0.95);                    // head facing away (no face dot)
+  s += line(figX, figY - 66, figX, figY + 90, WHITE, 10);       // torso
+  s += line(figX, figY + 90, figX - 40, 1600, WHITE, 9);       // legs
+  s += line(figX, figY + 90, figX + 40, 1600, WHITE, 9);
+  
+  // Arm dropping remote into drawer
+  var dropProg = smooth(ramp(u, 0.45, 0.75));
+  var armAngle = lerp(0, 1.2, dropProg);
+  s += line(figX, figY - 30, figX + 80 * Math.cos(armAngle), figY - 30 + 80 * Math.sin(armAngle), WHITE, 9);
+
+  // Drawer / Cabinet icon
+  var drawerX = figX + 120, drawerY = 1520;
+  s += rrect(drawerX, drawerY, 180, 120, 16, DIM, 0.4);
+  s += rrectStroke(drawerX, drawerY, 180, 120, 16, WHITE, 4, 0.7);
+  // Remote dropping inside drawer at end
+  if (dropProg < 0.8) {
+    s += rrect(drawerX, drawerY - lerp(0, 40, dropProg), 24, 50, 8, AMBER, 0.95);
+  }
+
+  // Final calm completion ring
+  if (u > 0.8) {
+    s += ring(CX, 960, (u - 0.8) * 600, WHITE, 3, clamp(1 - (u - 0.8) * 5, 0, 0.5));
+  }
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

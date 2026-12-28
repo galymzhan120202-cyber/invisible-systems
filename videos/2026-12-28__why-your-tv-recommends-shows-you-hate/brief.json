@@ -1,0 +1,15 @@
+{
+  "id": "why-your-tv-recommends-shows-you-hate",
+  "slug": "2026-12-28__why-your-tv-recommends-shows-you-hate",
+  "title_working": "Why Your TV Recommends Bad Shows",
+  "system": "recommendation algorithms optimizing for engagement metrics",
+  "cluster": "platforms-and-algorithms",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-28T16:15:25+00:00",
+  "produced_at": "2026-12-28T16:17:12+00:00",
+  "verify": "PASS",
+  "takeaway": "Engagement algorithms care about your strong reactions, so they suggest polarizing content that makes you angry rather than shows you will peacefully enjoy.",
+  "animation_source": "llm"
+}

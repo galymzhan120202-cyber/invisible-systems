@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why You Can Only Use One Coupon</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width
+="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> vendor margin / system
+var AMBER = "#F2A93B";              // warm amber  -> you / desired savings / single coupon
+var CORAL = "#FF5B5B";              // coral red   -> error / debt / rejected stack
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape helpers ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* stickman figure builder */
+function stickman(x, y, pose, col, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  var headY = y - 130;
+  g += dot(x, headY, 22, col); // head
+  
+  if (pose === 'reach') {
+    g += line(x, y - 108, x, y - 35, col, 9); // torso
+    g += line(x, y - 85, x + 65, y - 85, col, 8); // arm reaching right
+    g += line(x, y - 35, x - 25, y + 50, col, 8); // legs
+    g += line(x, y - 35, x + 25, y + 50, col, 8);
+  } else if (pose === 'confused') {
+    g += line(x, y - 108, x, y - 35, col, 9); // torso
+    g += line(x, y - 85, x - 35, y - 110, col, 8); // arm scratching head
+    g += line(x, y - 35, x - 20, y + 50, col, 8); // legs
+    g += line(x, y - 35, x + 20, y + 50, col, 8);
+  } else { // normal stand
+    g += line(x, y - 108, x, y - 35, col, 9); // torso
+    g += line(x, y - 85, x + 35, y - 50, col, 8); // arm
+    g += line(x, y - 35, x - 20, y + 50, col, 8); // legs
+    g += line(x, y - 35, x + 20, y + 50, col, 8);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* persistent checkout counter / register terminal hero anchor */
+function registerTerminal(x, y, statusCol, screenTextPulse) {
+  var g = '';
+  // counter desk
+  g += rrect(x, y + 60, 480, 24, 8, DIM, 0.4);
+  // register body
+  g += rrect(x, y - 40, 220, 180, 20, WHITE, 0.15);
+  g += rrectStroke(x, y - 40, 220, 180, 20, WHITE, 6, 0.85);
+  // screen
+  g += rrect(x, y - 65, 160, 90, 12, '#111', 1);
+  g += rrectStroke(x, y - 65, 160, 90, 12, statusCol, 4, 0.9 + 0.1 * Math.sin(screenTextPulse));
+  // scanner slot on desk
+  g += rrect(x - 90, y + 52, 70, 12, 6, statusCol, 0.8);
+  return g;
+}
+
+/* coupon stack hero element */
+function couponIcon(x, y, count, col, scale, op) {
+  scale = scale || 1;
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '" transform="translate(' + x + ' ' + y + ') scale(' + scale + ')">';
+  for (var i = 0; i < count; i++) {
+    var ox = i * 14, oy = i * -10;
+    g += '<g transform="translate(' + ox + ' ' + oy + ')">';
+    g += rrect(0, 0, 140, 90, 12, '#111', 0.95);
+    g += rrectStroke(0, 0, 140, 90, 12, col, 6, 0.95);
+    // dashed barcode line
+    g += line(-40, 15, 40, 15, col, 6, 0.7);
+    // coupon notch cuts
+    g += ring(-70, 0, 10, '#000', 5);
+    g += ring(70, 0, 10, '#000', 5);
+    g += '</g>';
+  }
+  g += '</g>';
+  return g;
+}
+
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU / NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.08, smooth(u * 0.8));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  
+  // background ambient ledger grid lines
+  for (var i = 0; i < 5; i++) {
+    s += line(180 + i * 180, TOP, 180 + i * 180, BOT, WHITE, 2, 0.05);
+  }
+
+  s += registerTerminal(CX, 1000, AMBER, u * 10);
+
+  // stickman approaching & holding dual coupons
+  var stickX = lerp(320, 420, smooth(u));
+  s += stickman(stickX, 1080, 'reach', WHITE, 1);
+
+  // dual floating coupons near hand
+  var cpX = stickX + 90 + Math.sin(u * Math.PI * 4) * 8;
+  var cpY = 990 + Math.cos(u * Math.PI * 3) * 6;
+  s += couponIcon(cpX, cpY, 2, AMBER, 1, 1);
+
+  // amber glow excitement aura
+  s += ring(CX, 940, 220 + Math.sin(u * Math.PI * 6) * 15, AMBER, 3, 0.25 * (0.5 + 0.5 * Math.sin(u * 5)));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO */
+function scene2(u) {
+  var s = '';
+  var shake = (u > 0.2 && u < 0.5) ? Math.sin(u * 60) * 8 : 0;
+  s += '<g ' + camera(1.0, shake, 0) + '>';
+
+  var regCol = (u > 0.3) ? CORAL : AMBER;
+  s += registerTerminal(CX, 1000, regCol, u * 20);
+
+  s += stickman(420, 1080, 'reach', WHITE, 1);
+
+  // coupons sliding into scanner slot
+  var slideProgress = smooth(clamp(u / 0.3, 0, 1));
+  var couponX = lerp(510, 420, slideProgress);
+  var couponY = lerp(990, 1052, slideProgress);
+  s += couponIcon(couponX, couponY, 2, slideProgress > 0.9 ? CORAL : AMBER, 1, 1);
+
+  // error flash & bounce back on second coupon
+  if (u > 0.4) {
+    var bounce = Math.sin((u - 0.4) * Math.PI * 3) * 40;
+    s += couponIcon(440 - bounce, 1010 - bounce, 1, CORAL, 0.9, 1);
+    // error cross icon on screen
+    s += line(CX - 25, 915, CX + 25, 965, CORAL, 8, 1);
+    s += line(CX + 25, 915, CX - 25, 965, CORAL, 8, 1);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH */
+function scene3(u) {
+  var s = '';
+  var panX = lerp(0, 120, smooth(ramp(u, 0.1, 0.5)));
+  s += '<g ' + camera(1.0, panX, 0);
+
+  s += registerTerminal(CX, 1000, CORAL, 0);
+  s += stickman(420, 1080, 'confused', WHITE, 1);
+
+  // single rejected coupon resting on counter
+  s += couponIcon(460, 1030, 1, CORAL, 0.9, 0.8);
+
+  // floating coral red question mark
+  var qY = 820 + Math.sin(u * Math.PI * 4) * 12;
+  s += pathTag("M 460 " + (qY + 20) + " Q 460 " + (qY - 25) + " 490 " + (qY - 25) + " Q 520 " + (qY - 25) + " 520 " + qY + " Q 520 " + (qY + 25) + " 490 " + (qY + 35) + " L 490 " + (qY + 55), CORAL, 10, 0.9);
+  s += dot(490, qY + 75, 7, CORAL, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Morph transition: coupons transform into signal blue profit margin ledger bar spanning top to bottom
+  var morph = smooth(ramp(u, 0.1, 0.6));
+  
+  // background structural grid
+  for (var i = 0; i < 7; i++) {
+    s += line(180 + i * 120, TOP, 180 + i * 120, BOT, BLUE, 2, 0.1);
+  }
+
+  // central ledger financial bar (Signal Blue)
+  var barW = lerp(140, 520, morph);
+  var barH = lerp(90, 1100, morph);
+  var barY = lerp(1030, 960, morph);
+  
+  s += rrect(CX, barY, barW, barH, 24, '#111', 0.95);
+  s += rrectStroke(CX, barY, barW, barH, 24, BLUE, 8, 0.95);
+
+  // Ledger segment dividers inside the blue bar
+  if (morph > 0.5) {
+    var segOp = ramp(morph, 0.5, 0.9);
+    s += line(CX - barW/2 + 20, barY - 150, CX + barW/2 - 20, barY - 150, BLUE, 4, segOp);
+    s += line(CX - barW/2 + 20, barY + 220, CX + barW/2 - 20, barY + 220, BLUE, 4, segOp);
+    
+    // baseline wholesale cost marker
+    s += rrect(CX, barY + 380, barW - 40, 80, 12, BLUE, 0.3 * segOp);
+  }
+
+  // stickman stepped aside watching the structural layout
+  s += stickman(200, 1200, 'normal', WHITE, 1 - morph * 0.8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE */
+function scene5(u) {
+  var s = '';
+  // Camera tilts down slightly to emphasize the margin floor dropping
+  s += '<g ' + camera(1.0, 0, lerp(0, 60, smooth(u))) + '>';
+
+  // signal blue base ledger
+  var barW = 520, barH = 1100, barY = 960;
+  s += rrect(CX, barY, barW, barH, 24, '#111', 0.95);
+  s += rrectStroke(CX, barY, barW, barH, 24, BLUE, 8, 0.95);
+
+  // wholesale baseline divider
+  s += line(CX - barW/2 + 20, barY + 220, CX + barW/2 - 20, barY + 220, BLUE, 4, 1);
+
+  // Second stacked coupon layer pushes past the baseline into coral red debt
+  var dropProgress = smooth(ramp(u, 0.15, 0.75));
+  var redStackH = dropProgress * 380;
+  
+  s += '<rect x="' + (CX - barW/2 + 10) + '" y="' + (barY + 220) + '" width="' + (barW - 20) + '" height="' + redStackH + '" rx="8" fill="' + CORAL + '" opacity="0.85"/>';
+  s += rrectStroke(CX, barY + 220 + redStackH/2, barW - 20, redStackH, 8, CORAL, 4, 0.95);
+
+  // warning flash lines at the bottom collapse floor
+  if (dropProgress > 0.8) {
+    s += line(CX - 180, barY + 540, CX + 180, barY + 540, WHITE, 6, 0.9 + 0.1 * Math.sin(u * 40));
+  }
+
+  s += stickman(180, 1260, 'confused', WHITE, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN / CHANGE */
+function scene6(u) {
+  var s = '';
+  var returnProgress = smooth(ramp(u, 0.05, 0.75));
+  
+  // camera pulls back to original checkout framing
+  var camScale = lerp(1.0, 1.0, returnProgress);
+  s += '<g ' + camera(camScale, 0, 0) + '>';
+
+  // red debt ledger morphs back into checkout terminal & single amber coupon
+  s += registerTerminal(CX, 1000, AMBER, 0);
+
+  s += stickman(420, 1080, 'normal', WHITE, 1);
+
+  // single valid amber coupon cleanly integrating into transaction
+  var coupX = lerp(CX, 460, returnProgress);
+  var coupY = lerp(960, 1030, returnProgress);
+  s += couponIcon(coupX, coupY, 1, AMBER, 1, 1);
+
+  // stabilizing checkmark / protective glow wall
+  if (returnProgress > 0.6) {
+    var checkOp = ramp(returnProgress, 0.6, 0.9);
+    s += ring(CX, 930, 70, AMBER, 4, checkOp);
+    s += pathTag("M " + (CX - 22) + " " + 930 + " L " + (CX - 5) + " " + 950 + " L " + (CX + 25) + " 910", AMBER, 8, checkOp);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
