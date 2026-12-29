@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Google and Bing Show Different Results</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> ranking filters / pathways / gears
+var AMBER = "#F2A93B";              // warm amber  -> query / user intent / terminal
+var CORAL = "#FF5B5B";              // coral red   -> wrong assumptions / magnifying glass / divergence
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+/* stick figure builder */
+function stickFigure(x, y, col, pose, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += dot(x, y - 140, 22, col); // head
+  g += line(x, y - 118, x, y - 40, col, 8); // torso
+  
+  if (pose === 'type') {
+    g += line(x, y - 90, x - 35, y - 55, col, 7);
+    g += line(x, y - 90, x + 35, y - 55, col, 7);
+    g += line(x, y - 40, x - 22, y + 40, col, 7);
+    g += line(x, y - 40, x + 22, y + 40, col, 7);
+  } else if (pose === 'point') {
+    g += line(x, y - 90, x - 45, y - 110, col, 7);
+    g += line(x, y - 90, x + 55, y - 85, col, 7); // pointing arm
+    g += line(x, y - 40, x - 18, y + 40, col, 7);
+    g += line(x, y - 40, x + 18, y + 40, col, 7);
+  } else if (pose === 'nod') {
+    g += line(x, y - 90, x - 30, y - 60, col, 7);
+    g += line(x, y - 90, x + 30, y - 60, col, 7);
+    g += line(x, y - 40, x - 20, y + 40, col, 7);
+    g += line(x, y - 40, x + 20, y + 40, col, 7);
+  } else {
+    // default standing
+    g += line(x, y - 90, x - 30, y - 60, col, 7);
+    g += line(x, y - 90, x + 30, y - 60, col, 7);
+    g += line(x, y - 40, x - 20, y + 40, col, 7);
+    g += line(x, y - 40, x + 20, y + 40, col, 7);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* persistent glowing query card hero element that morphs across scenes */
+function queryCard(x, y, scale, op) {
+  op = (op == null ? 1 : op);
+  var w = 260 * scale, h = 100 * scale;
+  var g = '<g opacity="' + op + '">';
+  g += rrect(x, y, w, h, 16, '#111827', 0.95);
+  g += rrectStroke(x, y, w, h, 16, AMBER, 4, 0.95);
+  // glyph representation inside card (bars instead of text)
+  g += line(x - w * 0.3, y - 12 * scale, x + w * 0.25, y - 12 * scale, AMBER, 6 * scale, 0.9);
+  g += line(x - w * 0.3, y + 14 * scale, x + w * 0.05, y + 14 * scale, WHITE, 5 * scale, 0.7);
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var pulseVal = 0.8 + 0.2 * Math.sin(u * Math.PI * 4);
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  
+  // Terminal backdrop
+  s += rrect(CX, 1050, 720, 780, 32, '#0A0F1D', 0.85);
+  s += rrectStroke(CX, 1050, 720, 780, 32, BLUE, 2, 0.3);
+  
+  // Terminal search bars / UI lines
+  for (var i = 0; i < 4; i++) {
+    var ty = 750 + i * 80;
+    s += rrect(CX - 50, ty, 520, 48, 10, '#161F33', 0.9);
+    s += line(CX - 260, ty, CX - 160 + i * 20, ty, WHITE, 6, 0.4);
+  }
+
+  // Stick figure typing at the console
+  s += stickFigure(CX, 1200, WHITE, 'type', 1);
+
+  // Hero element: glowing amber query card held / hovered above console
+  var cardY = lerp(900, 880, Math.sin(u * Math.PI));
+  s += queryCard(CX, cardY, 1.0, pulseVal);
+  s += ring(CX, cardY, 160 + 20 * pulseVal, AMBER, 2, 0.25 * pulseVal);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  var splitDist = smooth(u) * 270;
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Two divergent pathways opening up
+  var leftX = CX - splitDist;
+  var rightX = CX + splitDist;
+
+  // Left path container
+  s += rrect(leftX, 960, 420, 1400, 24, '#0A0F1D', 0.85);
+  s += rrectStroke(leftX, 960, 420, 1400, 24, BLUE, 3, 0.7);
+  // Right path container
+  s += rrect(rightX, 960, 420, 1400, 24, '#0A0F1D', 0.85);
+  s += rrectStroke(rightX, 960, 420, 1400, 24, BLUE, 3, 0.7);
+
+  // Result items flowing down both channels
+  for (var i = 0; i < 6; i++) {
+    var ry = 360 + i * 240 + (u * 120) % 240;
+    s += rrect(leftX, ry, 340, 90, 12, '#16233B', 0.9);
+    s += line(leftX - 120, ry - 12, leftX + 40, ry - 12, WHITE, 6, 0.6);
+    s += line(leftX - 120, ry + 16, leftX - 20, ry + 16, DIM, 5, 0.5);
+
+    var ry2 = 360 + i * 240 + ((u * 180 + 80) % 240);
+    s += rrect(rightX, ry2, 340, 90, 12, '#231B16', 0.9);
+    s += line(rightX - 120, ry2 - 12, rightX + 60, ry2 - 12, AMBER, 6, 0.7);
+    s += line(rightX - 120, ry2 + 16, rightX - 10, ry2 + 16, DIM, 5, 0.5);
+  }
+
+  // Continuity: the single query card physically splits into two cards at each pathway header
+  if (splitDist < 265) {
+    s += queryCard(CX, 300, lerp(1.0, 0.7, smooth(u)), 1);
+  }
+  s += queryCard(leftX, 300, 0.7, smooth(u));
+  s += queryCard(rightX, 300, 0.7, smooth(u));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  // Zoom slightly into right pathway / searching focus
+  var zoom = lerp(1.0, 1.25, smooth(u * 0.5));
+  s += '<g ' + camera(zoom, 180, 0) + '>';
+
+  // Right pathway frame background
+  s += rrect(CX + 240, 960, 680, 1500, 32, '#0D111A', 0.95);
+  s += rrectStroke(CX + 240, 960, 680, 1500, 32, BLUE, 4, 0.8);
+
+  // Mismatched result stack inside
+  for (var i = 0; i < 7; i++) {
+    var iy = 380 + i * 190;
+    var highlight = (i === 3);
+    var colBox = highlight ? '#361A1A' : '#16233B';
+    var colStroke = highlight ? CORAL : BLUE;
+    s += rrect(CX + 240, iy, 580, 130, 16, colBox, 0.95);
+    s += rrectStroke(CX + 240, iy, 580, 130, 16, colStroke, highlight ? 4 : 2, 0.9);
+    
+    // Abstract lines representing conflicting metadata
+    s += line(CX + 40, iy - 20, CX + 380, iy - 20, highlight ? CORAL : WHITE, 8, 0.8);
+    s += line(CX + 40, iy + 22, CX + 180, iy + 22, DIM, 6, 0.6);
+  }
+
+  // Stick figure pointing
+  s += stickFigure(CX - 220, 1200, WHITE, 'point', 1);
+
+  // Hero element: Coral red magnifying glass scanning the mismatched result
+  var lensX = CX + 240 + Math.sin(u * Math.PI * 4) * 60;
+  var lensY = 950 + Math.cos(u * Math.PI * 3) * 80;
+  s += ring(lensX, lensY, 90, CORAL, 10, 0.95);
+  s += line(lensX + 65, lensY + 65, lensX + 130, lensY + 130, CORAL, 14, 0.95);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Transforming magnifying glass / search elements into signal blue sorting scales & gears
+  s += rrect(CX, 960, 920, 1450, 36, '#0A0F1D', 0.9);
+  s += rrectStroke(CX, 960, 920, 1450, 36, BLUE, 4, 0.7);
+
+  // Rotating signal blue gears at top & bottom
+  var rot = u * 360;
+  s += '<g transform="translate(' + CX + ' 420) rotate(' + rot + ')">';
+  s += ring(0, 0, 110, BLUE, 12, 0.8);
+  for (var g = 0; g < 6; g++) {
+    var ang = g * (Math.PI / 3);
+    s += line(Math.cos(ang) * 90, Math.sin(ang) * 90, Math.cos(ang) * 130, Math.sin(ang) * 130, BLUE, 14, 0.8);
+  }
+  s += '</g>';
+
+  // Vertical weight sorting bars
+  var barWidths = [320, 540, 240, 640, 420, 500];
+  for (var i = 0; i < 6; i++) {
+    var by = 720 + i * 140;
+    var bw = barWidths[i] * (0.8 + 0.2 * Math.sin(u * Math.PI + i));
+    s += rrect(CX, by, 760, 80, 14, '#142038', 0.9);
+    // Weight fill bar
+    s += '<rect x="' + (CX - 360) + '" y="' + (by - 40) + '" width="' + bw + '" height="80" rx="14" fill="' + BLUE + '" opacity="0.65"/>';
+    // Indicator handle
+    s += dot(CX - 360 + bw, by, 16, WHITE, 0.95);
+  }
+
+  // Stick figure observing the sorting mechanism
+  s += stickFigure(CX, 1550, WHITE, 'nod', 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  // Pull back camera to reveal two towering walls blocking each other out
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  var wallSpread = lerp(220, 340, smooth(u * 0.4));
+  var lwX = CX - wallSpread;
+  var rwX = CX + wallSpread;
+
+  // Towering Wall 1 (Left - Authority weighted)
+  s += rrect(lwX, 960, 360, 1520, 24, '#0C1322', 0.95);
+  s += rrectStroke(lwX, 960, 360, 1520, 24, BLUE, 4, 0.8);
+  for (var i = 0; i < 8; i++) {
+    s += rrect(lwX, 320 + i * 180, 300, 110, 12, '#182744', 0.9);
+    s += line(lwX - 110, 320 + i * 180, lwX + 80, 320 + i * 180, WHITE, 6, 0.7);
+  }
+
+  // Towering Wall 2 (Right - Interaction weighted)
+  s += rrect(rwX, 960, 360, 1520, 24, '#221612', 0.95);
+  s += rrectStroke(rwX, 960, 360, 1520, 24, CORAL, 4, 0.8);
+  for (var j = 0; j < 8; j++) {
+    s += rrect(rwX, 320 + j * 180, 300, 110, 12, '#38221B', 0.9);
+    s += line(rwX - 110, 320 + j * 180, rwX + 80, 320 + j * 180, AMBER, 6, 0.7);
+  }
+
+  // Stick figure caught right in the middle divider gap
+  s += stickFigure(CX, 1400, WHITE, 'point', 1);
+  s += ring(CX, 1220, 48, AMBER, 4, 0.8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Background settles back to clean framing
+  s += rrect(CX, 960, 880, 1500, 32, '#070A12', 0.9);
+  s += rrectStroke(CX, 960, 880, 1500, 32, BLUE, 3, 0.4);
+
+  // Towering walls collapse upward into two transparent overhead lenses floating
+  var lensAnim = smooth(u);
+  var lLensX = lerp(CX - 340, CX - 220, lensAnim);
+  var rLensX = lerp(CX + 340, CX + 220, lensAnim);
+  var lensY = lerp(320, 420, lensAnim);
+
+  // Overhead Lenses
+  s += rrect(lLensX, lensY, 340, 140, 24, '#101B30', 0.9);
+  s += rrectStroke(lLensX, lensY, 340, 140, 24, BLUE, 4, 0.9);
+  s += line(lLensX - 100, lensY, lLensX + 100, lensY, AMBER, 6, 0.9);
+
+  s += rrect(rLensX, lensY, 340, 140, 24, '#301812', 0.9);
+  s += rrectStroke(rLensX, lensY, 340, 140, 24, CORAL, 4, 0.9);
+  s += line(rLensX - 100, lensY, rLensX + 100, lensY, WHITE, 6, 0.9);
+
+  // Connecting light beams downward to the user
+  s += pathTag("M " + lLensX + " " + (lensY + 70) + " L " + (CX - 80) + " 1150", BLUE, 3, 0.35);
+  s += pathTag("M " + rLensX + " " + (lensY + 70) + " L " + (CX + 80) + " 1150", CORAL, 3, 0.35);
+
+  // Stick figure standing calmly looking up, giving a nod
+  s += stickFigure(CX, 1250, WHITE, 'nod', 1);
+
+  // Final complete loop query card held proudly above
+  var finalCardY = lerp(1020, 980, Math.sin(u * Math.PI * 2));
+  s += queryCard(CX, finalCardY, 0.9, 1.0);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

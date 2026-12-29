@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Hotel Rooms All Look The Same</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#00BFFF"; // signal blue
+var AMBER = "#FFB000"; // warm amber
+var CORAL = "#FF4D4D"; // coral red
+
+var DUR = 60;
+window.__duration = DUR;
+
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Hero Traveler Stickman + Suitcase */
+function traveler(x, y, walkPhase, carryingSuitcase, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  var legSwing = Math.sin(walkPhase * Math.PI * 2) * 24;
+  var armSwing = Math.cos(walkPhase * Math.PI * 2) * 20;
+
+  // Head
+  g += dot(x, y - 110, 22, WHITE);
+  // Torso
+  g += line(x, y - 88, x, y - 10, WHITE, 10);
+  // Legs
+  g += line(x, y - 10, x - 18 + legSwing, y + 60, WHITE, 9);
+  g += line(x, y - 10, x + 18 - legSwing, y + 60, WHITE, 9);
+  // Arms
+  g += line(x, y - 70, x - 24 + armSwing, y - 20, WHITE, 8);
+  g += line(x, y - 70, x + 24 - armSwing, y - 20, WHITE, 8);
+
+  if (carryingSuitcase) {
+    g += '<rect x="' + (x + 18) + '" y="' + (y - 15) + '" width="32" height="44" rx="6" fill="none" stroke="' + AMBER + '" stroke-width="6"/>';
+    g += line(x + 34, y - 15, x + 34, y - 23, AMBER, 5);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* Modular Room Wireframe Base */
+function roomGrid(opacity) {
+  var g = '';
+  // Room box boundary
+  g += rrectStroke(CX, (TOP + BOT) / 2, 880, BOT - TOP - 80, 32, BLUE, 4, opacity);
+  // Wall vertical grid lines
+  for (var gx = CX - 320; gx <= CX + 320; gx += 160) {
+    g += line(gx, TOP + 100, gx, BOT - 100, BLUE, 2, opacity * 0.4);
+  }
+  // Floor & ceiling horizontal markers
+  g += line(CX - 400, TOP + 240, CX + 400, TOP + 240, BLUE, 2, opacity * 0.5);
+  g += line(CX - 400, BOT - 240, CX + 400, BOT - 240, BLUE, 2, opacity * 0.5);
+  return g;
+}
+
+/* SCENE 1 (0-10s): YOU / NEED */
+function scene1(u) {
+  var s = '';
+  s += roomGrid(0.35);
+
+  // Doorway outline on left
+  s += rrectStroke(260, (TOP + BOT) / 2, 160, 600, 16, WHITE, 6, 0.6);
+
+  // Traveler walking in
+  var walkX = lerp(200, 440, smooth(ramp(u, 0.0, 0.4)));
+  s += traveler(walkX, 1100, u * 6, true, smooth(ramp(u, 0.0, 0.1)));
+
+  // Bed outline on the right side
+  var bedAlpha = smooth(ramp(u, 0.4, 0.7));
+  s += rrectStroke(760, 1200, 300, 380, 24, BLUE, 8, bedAlpha);
+  // Headboard
+  s += rrect(760, 1030, 300, 40, 12, BLUE, bedAlpha * 0.8);
+
+  // Lamp icon lighting up above bed
+  var lampAlpha = smooth(ramp(u, 0.65, 0.9));
+  s += line(760, 920, 760, 980, AMBER, 6, lampAlpha);
+  s += '<path d="M 720 920 Q 760 870 800 920 Z" fill="' + AMBER + '" opacity="' + (lampAlpha * 0.9) + '"/>';
+  if (lampAlpha > 0.5) {
+    s += ring(760, 920, 80, AMBER, 3, (1 - lampAlpha) * 0.8);
+  }
+
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO (Naive model) */
+function scene2(u) {
+  var s = '';
+  s += roomGrid(0.4);
+
+  // Bed persistent in background
+  s += rrectStroke(760, 1200, 300, 380, 24, BLUE, 6, 0.4);
+  s += rrect(760, 1030, 300, 40, 12, BLUE, 0.3);
+
+  // Traveler pointing at painting
+  s += traveler(400, 1100, 0, false, 1);
+  // Arm pointing up-right
+  s += line(400, 1030, 480, 960, WHITE, 8);
+
+  // Decorative painting frame zooming / pulsing in coral red
+  var zoom = lerp(0.5, 1.2, smooth(ramp(u, 0.1, 0.5)));
+  var coralPulse = 0.7 + Math.sin(u * Math.PI * 4) * 0.3;
+  
+  s += '<g transform="translate(' + CX + ' 750) scale(' + zoom + ') translate(' + (-CX) + ' -750)">';
+  s += rrectStroke(CX - 50, 750, 360, 260, 16, CORAL, 8, coralPulse);
+  // Inner abstract cozy art lines
+  s += pathTag("M " + (CX - 190) + " 840 Q " + (CX - 50) + " 650 " + (CX + 90) + " 840", CORAL, 6, coralPulse);
+  s += dot(CX + 60, 690, 24, AMBER, coralPulse); // sun/warmth
+  s += '</g>';
+
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH */
+function scene3(u) {
+  var s = '';
+  s += roomGrid(0.7);
+
+  // Camera zoom-out effect via scaling stage group
+  var camScale = lerp(1.0, 0.9, smooth(ramp(u, 0.1, 0.5)));
+  s += '<g transform="translate(' + CX + ' ' + CY + ') scale(' + camScale + ') translate(' + (-CX) + ' ' + (-CY) + ')">';
+
+  // Morphing bedside table -> wireframe cube
+  var morph = smooth(ramp(u, 0.3, 0.7));
+  var boxW = lerp(180, 240, morph);
+  var boxH = lerp(140, 240, morph);
+  var bx = 720, by = 1300;
+
+  s += rrectStroke(bx, by, boxW, boxH, 12, BLUE, lerp(4, 8, morph), 0.9);
+  if (morph > 0.5) {
+    // Internal blueprint grid details inside the furniture box
+    s += line(bx - 90, by, bx + 90, by, BLUE, 2, 0.6);
+    s += line(bx, by - 100, bx, by + 100, BLUE, 2, 0.6);
+  }
+
+  // Traveler inspecting closely with magnifying ring
+  s += traveler(420, 1100, 0, false, 1);
+  s += line(420, 1030, 560, 1150, WHITE, 8); // pointing hand
+
+  var lensX = lerp(560, 720, smooth(ramp(u, 0.2, 0.5)));
+  var lensY = lerp(1150, 1300, smooth(ramp(u, 0.2, 0.5)));
+  s += ring(lensX, lensY, 70, AMBER, 6, 0.9);
+  s += line(lensX + 45, lensY + 45, lensX + 90, lensY + 90, AMBER, 6);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND */
+function scene4(u) {
+  var s = '';
+  s += roomGrid(0.85);
+
+  // Wall grid module slots
+  for (var wx = CX - 200; wx <= CX + 200; wx += 200) {
+    s += rrectStroke(wx, 1150, 180, 220, 8, BLUE, 4, 0.6);
+  }
+
+  // Fast pan right for maintenance worker inserting modular drawer
+  var slideIn = smooth(ramp(u, 0.1, 0.35));
+  var drawerX = lerp(1100, CX + 200, slideIn);
+
+  // Maintenance worker stickman on left
+  s += traveler(280, 1150, 0, false, 1);
+  // Tool in hand
+  s += line(280, 1080, 360, 1050, WHITE, 6);
+  s += dot(360, 1050, 10, AMBER);
+
+  // The modular drawer snapping instantly into wall grid
+  s += rrect(drawerX, 1150, 170, 210, 8, BLUE, 0.85);
+  s += rrectStroke(drawerX, 1150, 170, 210, 8, WHITE, 4, 0.9);
+  // Drawer handle
+  s += line(drawerX - 40, 1150, drawerX + 40, 1150, WHITE, 6);
+
+  // Fast indicator lines
+  if (u > 0.3 && u < 0.6) {
+    s += line(drawerX + 100, 1150, drawerX + 160, 1150, AMBER, 8);
+    s += line(drawerX + 100, 1130, drawerX + 140, 1130, AMBER, 6);
+  }
+
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE (Cost) */
+function scene5(u) {
+  var s = '';
+
+  // Warehouse shelf stacking compression
+  var collapse = smooth(ramp(u, 0.2, 0.7));
+  var scaleY = lerp(1.0, 0.65, collapse);
+  
+  s += '<g transform="translate(' + CX + ' ' + CY + ') scale(1 ' + scaleY + ') translate(' + (-CX) + ' ' + (-CY) + ')">';
+
+  // Multiple stacked identical room cubes
+  for (var row = 0; row < 3; row++) {
+    var ry = 500 + row * 420;
+    s += rrectStroke(CX, ry, 700, 360, 16, BLUE, 6, 0.7);
+    // Inside modular furniture blocks in each room
+    s += rrect(CX - 200, ry + 60, 160, 120, 8, BLUE, 0.3);
+    s += rrect(CX + 200, ry + 60, 160, 120, 8, BLUE, 0.3);
+  }
+
+  s += '</g>';
+
+  // Rapidly spinning backward clock icon at top
+  var clockAngle = u * -720;
+  var clockX = CX, clockY = 280;
+  s += ring(clockX, clockY, 90, AMBER, 6, 0.9);
+  s += '<g transform="rotate(' + clockAngle + ' ' + clockX + ' ' + clockY + ')">';
+  s += line(clockX, clockY, clockX, clockY - 60, AMBER, 6);
+  s += line(clockX, clockY, clockX + 45, clockY, AMBER, 6);
+  s += '</g>';
+  s += dot(clockX, clockY, 10, AMBER);
+
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN / CHANGE */
+function scene6(u) {
+  var s = '';
+  s += roomGrid(0.4);
+
+  // Bed and lamp returning to stable focal view
+  s += rrectStroke(760, 1200, 300, 380, 24, BLUE, 6, 0.8);
+  s += rrect(760, 1030, 300, 40, 12, BLUE, 0.7);
+
+  // Lamp dimming from warm amber to dark white / grey as traveler nods
+  var lampDim = 1 - smooth(ramp(u, 0.4, 0.8));
+  var activeCol = lampDim > 0.2 ? AMBER : DIM;
+  s += line(760, 920, 760, 980, activeCol, 6, 0.9);
+  s += '<path d="M 720 920 Q 760 870 800 920 Z" fill="' + activeCol + '" opacity="0.9"/>';
+
+  // Original traveler standing peacefully in room, turning off lamp
+  s += traveler(440, 1100, 0, false, 1);
+  // Arm reaching up to lamp switch
+  s += line(440, 1030, 680, 960, WHITE, 8);
+
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

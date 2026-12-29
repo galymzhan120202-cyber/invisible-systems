@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Banks Profit From Your Mistakes</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#4C86F0";
+var AMBER = "#F2A93B";
+var CORAL = "#FF5B5B";
+
+var DUR = 60;
+window.__duration = DUR;
+
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+function stickFigure(x, y, col, scale, op) {
+  op = (op == null ? 1 : op);
+  scale = (scale == null ? 1 : scale);
+  var g = '<g transform="translate(' + x + ' ' + y + ') scale(' + scale + ')" opacity="' + op + '">';
+  g += dot(0, -220, 32, col); // head
+  g += line(0, -188, 0, -60, col, 10); // torso
+  g += line(0, -150, -60, -90, col, 9); // left arm holding card/wallet
+  g += line(0, -150, 60, -100, col, 9); // right arm
+  g += line(0, -60, -40, 40, col, 9); // left leg
+  g += line(0, -60, 40, 40, col, 9); // right leg
+  g += '</g>';
+  return g;
+}
+
+function heroWallet(x, y, width, height, fillCol, strokeCol, op) {
+  op = (op == null ? 1 : op);
+  return '<g opacity="' + op + '">' +
+         rrect(x, y, width, height, 16, fillCol, 0.9) +
+         rrectStroke(x, y, width, height, 16, strokeCol, 6, 1) +
+         line(x - width/4, y, x + width/4, y, strokeCol, 6, 0.8) +
+         '</g>';
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES 0-10s: YOU + NEED
+   ===================================================================== */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.04, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  
+  // Terminal / Card Swipe Station
+  var termX = CX, termY = 700;
+  s += rrect(termX, termY, 260, 380, 32, BLUE, 0.15);
+  s += rrectStroke(termX, termY, 260, 380, 32, BLUE, 6, 0.8);
+  s += ring(termX, termY - 80, 45, WHITE, 6, 0.6); // Screen icon
+  s += line(termX - 60, termY + 60, termX + 60, termY + 60, WHITE, 8, 0.7);
+  s += line(termX - 60, termY + 110, termX + 20, termY + 110, WHITE, 8, 0.7);
+
+  // Stick figure swiping
+  var figX = CX - 180, figY = 1100;
+  var swipeProg = smooth(ramp(u, 0.2, 0.6));
+  var cardX = lerp(figX + 60, termX, swipeProg);
+  var cardY = lerp(figY - 180, termY + 20, swipeProg);
+  
+  s += stickFigure(figX, figY, WHITE, 1.1, 1);
+  s += heroWallet(cardX, cardY, 90, 60, AMBER, WHITE, 1);
+
+  // Balance bar shrinking
+  var barW = 500, barH = 40;
+  var barX = CX, barY = 1450;
+  var balRemain = lerp(0.85, 0.15, smooth(u));
+  s += rrectStroke(barX, barY, barW, barH, 20, AMBER, 4, 0.6);
+  s += '<rect x="' + (barX - barW/2 + 6) + '" y="' + (barY - barH/2 + 6) + '" width="' + ((barW - 12) * balRemain) + '" height="' + (barH - 12) + '" rx="14" fill="' + AMBER + '" opacity="0.9"/>';
+  
+  s += '</g>';
+  return s;
+}
+
+/* =====================================================================
+   SCENES 10-20s: GO
+   ===================================================================== */
+function scene2(u) {
+  var s = '';
+  var panY = lerp(0, 180, smooth(u));
+  s += '<g ' + camera(1.0, 0, panY) + '>';
+
+  // Threshold Line
+  var lineY = 900;
+  s += line(200, lineY, 880, lineY, BLUE, 10, 0.9);
+  s += ring(CX, lineY, 40, BLUE, 6, 0.7);
+
+  // Drop zone below threshold
+  s += '<rect x="240" y="' + (lineY + 20) + '" width="600" height="700" rx="30" fill="' + CORAL + '" opacity="0.08"/>';
+  s += rrectStroke(CX, lineY + 370, 600, 700, 30, CORAL, 4, 0.4);
+
+  var figY = lerp(750, 1100, smooth(ramp(u, 0.1, 0.7)));
+  s += stickFigure(CX - 120, figY, WHITE, 1.1, 1);
+
+  // Wallet sliding past zero into negative
+  var wY = lerp(lineY - 100, lineY + 200, smooth(ramp(u, 0.3, 0.8)));
+  s += heroWallet(CX + 120, wY, 100, 64, CORAL, WHITE, 1);
+  s += line(CX + 70, wY, CX + 170, wY, WHITE, 8, 0.9); // Negative slash indicator
+
+  s += '</g>';
+  return s;
+}
+
+/* =====================================================================
+   SCENES 20-30s: SEARCH
+   ===================================================================== */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.1, 0, 120) + '>';
+
+  // Naive coin stack model (coral red) tilting
+  var tilt = smooth(ramp(u, 0.2, 0.8)) * 35;
+  s += '<g transform="translate(' + CX + ' 1050) rotate(' + tilt + ')">';
+  for (var i = 0; i < 5; i++) {
+    var cy = -i * 55;
+    s += rrect(0, cy, 180, 42, 20, CORAL, 0.85);
+    s += rrectStroke(0, cy, 180, 42, 20, WHITE, 3, 0.7);
+  }
+  s += '</g>';
+
+  // Stick figure scratching head
+  var figX = CX - 300, figY = 1100;
+  s += stickFigure(figX, figY, WHITE, 1.1, 1);
+  // Modify arm to scratch head
+  s += line(figX, figY - 150, figX - 40, figY - 240, WHITE, 9);
+
+  // Question rings pulsing
+  var pulseR = (u * 120) % 240;
+  var pulseOp = clamp(1 - (pulseR / 240), 0, 1);
+  s += ring(figX - 80, figY - 280, pulseR, AMBER, 4, pulseOp);
+
+  s += '</g>';
+  return s;
+}
+
+/* =====================================================================
+   SCENES 30-40s: FIND
+   ===================================================================== */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Collapsed coins at bottom
+  for (var i = 0; i < 4; i++) {
+    s += rrect(CX - 250 + i * 50, 1500 + i * 20, 120, 30, 12, CORAL, 0.4);
+  }
+
+  // Massive signal blue gear system dropping down
+  var gearY = lerp(200, 750, smooth(ramp(u, 0.1, 0.6)));
+  s += ring(CX, gearY, 220, BLUE, 24, 0.9);
+  for (var a = 0; a < 8; a++) {
+    var ang = a * Math.PI / 4 + u * 2;
+    var tx = CX + Math.cos(ang) * 260;
+    var ty = gearY + Math.sin(ang) * 260;
+    s += dot(tx, ty, 22, BLUE, 0.9);
+  }
+  s += ring(CX, gearY, 90, WHITE, 10, 0.8);
+
+  // Stamping mechanism / fee marker
+  var stampY = gearY + 320;
+  s += rrect(CX, stampY, 340, 120, 24, BLUE, 0.85);
+  s += rrectStroke(CX, stampY, 340, 120, 24, WHITE, 6, 1);
+  s += line(CX - 90, stampY, CX + 90, stampY, CORAL, 12, 0.9); // Heavy fee marker bar
+
+  s += stickFigure(CX - 360, 1250, WHITE, 1.0, 0.8);
+
+  s += '</g>';
+  return s;
+}
+
+/* =====================================================================
+   SCENES 40-50s: TAKE
+   ===================================================================== */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Giant coral red block crushing the amber wallet
+  var blockY = lerp(400, 1100, smooth(ramp(u, 0.1, 0.5)));
+  s += rrect(CX, blockY, 500, 320, 40, CORAL, 0.95);
+  s += rrectStroke(CX, blockY, 500, 320, 40, WHITE, 8, 1);
+  // Warning stripes on block
+  for (var i = -2; i <= 2; i++) {
+    s += line(CX + i * 90 - 40, blockY - 160, CX + i * 90 + 40, blockY + 160, WHITE, 6, 0.4);
+  }
+
+  // Crushed wallet sliver underneath
+  var crushProg = smooth(ramp(u, 0.3, 0.6));
+  var walletH = lerp(120, 18, crushProg);
+  s += rrect(CX, 1320, 420, walletH, 10, AMBER, 0.95);
+  s += rrectStroke(CX, 1320, 420, walletH, 10, WHITE, 4, 1);
+
+  // Stick figure watching helplessly
+  s += stickFigure(CX - 380, 1250, WHITE, 1.0, 0.9);
+  s += line(CX - 380, 1100, CX - 300, 1140, WHITE, 8); // pointing at crash
+
+  s += '</g>';
+  return s;
+}
+
+/* =====================================================================
+   SCENES 50-60s: RETURN + CHANGE
+   ===================================================================== */
+function scene6(u) {
+  var s = '';
+  var walkX = lerp(300, 750, smooth(u));
+  s += '<g ' + camera(1.0, walkX - 520, 0) + '>';
+
+  // Background safe gears blurring past safely in blue
+  for (var i = 0; i < 4; i++) {
+    var gx = i * 400 - (u * 300);
+    s += ring(gx, 500, 140, BLUE, 12, 0.2);
+  }
+
+  // Ground plane
+  s += line(0, 1350, 1400, 1350, WHITE, 6, 0.5);
+
+  // Stick figure upgraded with signal blue awareness holding guarded wallet
+  var figX = 520, figY = 1350;
+  s += stickFigure(figX, figY, BLUE, 1.1, 1);
+  s += heroWallet(figX + 70, figY - 180, 90, 60, AMBER, BLUE, 1);
+  s += ring(figX, figY - 220, 70, BLUE, 6, 0.7); // Awareness halo
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
