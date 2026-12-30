@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You walk down a brightly lit museum gallery, excited to see the rarest treasures tucked behind heavy velvet ropes at the very end of the hall.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "You step past the open display and try to enter the restricted corridor, expecting the same free access you enjoyed everywhere else in the building.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You assume it is just VIP exclusivity or arbitrary rules keeping ordinary visitors away from these hidden corners of the massive historical archive.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "Then you see the environmental controls: sealed glass chambers, filtered low-intensity light, and strict humidity monitors designed to halt microscopic decay.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "The hidden cost of open access is permanent destruction, because human breath, skin oils, and stray photons slowly dissolve fragile organic artifacts over time.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Next time you face a locked gallery door, you see the invisible protective boundary preserving history for the future instead of a simple barrier.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

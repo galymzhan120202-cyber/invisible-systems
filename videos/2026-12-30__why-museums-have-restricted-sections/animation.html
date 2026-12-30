@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Some Museum Exhibits Are Off-Limits</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> preservation system / sealed vault
+var AMBER = "#F2A93B";              // warm amber  -> visitor desire / open space
+var CORAL = "#FF5B5B";              // coral red   -> naive assumption / environmental decay
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Hero element: glowing stick-figure visitor holding a small ticket */
+function visitor(x, y, col, holdingTicket, lookBack, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // head
+  g += dot(x, y - 90, 24, col);
+  // body
+  g += line(x, y - 66, x, y + 20, col, 10);
+  // arms
+  if (holdingTicket) {
+    g += line(x, y - 40, x + 35, y - 25, col, 8);
+    // ticket in hand
+    g += '<rect x="' + (x + 25) + '" y="' + (y - 45) + '" width="24" height="16" rx="3" fill="' + AMBER + '" opacity="0.9"/>';
+  } else {
+    g += line(x, y - 40, x + 25, y - 10, col, 8);
+  }
+  g += line(x, y - 40, x - 25, y - 10, col, 8);
+  // legs
+  g += line(x, y + 20, x - 22, y + 100, col, 9);
+  g += line(x, y + 20, x + 22, y + 100, col, 9);
+  if (lookBack) {
+    g += line(x, y - 90, x - 25, y - 75, WHITE, 6);
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES (0-10s, 10-20s, 20-30s, 30-40s, 40-50s, 50-60s)
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED — Gallery walkthrough under warm amber lights */
+function scene1(u) {
+  var s = '';
+  var camX = lerp(-120, 120, smooth(u));
+  s += '<g ' + camera(1.02, camX, 0) + '>';
+  
+  // Floor and ceiling architectural perspective lines
+  for (var i = 0; i < 7; i++) {
+    var lx = i * 200 - 100;
+    s += line(lx, TOP, lx - 100, BOT, WHITE, 2, 0.12);
+  }
+  s += line(0, TOP, W, TOP, WHITE, 6, 0.3);
+  s += line(0, BOT, W, BOT, WHITE, 6, 0.3);
+
+  // Warm amber overhead gallery lights
+  for (var l = 0; l < 4; l++) {
+    var lx = 200 + l * 220;
+    s += ring(lx, TOP + 50, 45, AMBER, 4, 0.4);
+    s += '<path d="M ' + (lx - 60) + ' ' + (TOP + 90) + ' L ' + lx + ' ' + (TOP + 10) + ' L ' + (lx + 60) + ' ' + (TOP + 90) + ' Z" fill="' + AMBER + '" opacity="0.1"/>';
+  }
+
+  // Open display cases in background
+  for (var c = 0; c < 3; c++) {
+    var cx = 250 + c * 300;
+    s += rrectStroke(cx, 900, 160, 450, 16, DIM, 4, 0.4);
+    s += dot(cx, 750, 22, AMBER, 0.6); // artifact icon inside case
+  }
+
+  // Walking visitor
+  var visX = lerp(200, 750, smooth(u));
+  var bob = Math.sin(u * Math.PI * 8) * 8;
+  s += visitor(visX, 1200 + bob, WHITE, true, false, 1);
+
+  // Heavy velvet ropes at end of hall (foreshadowing)
+  s += line(850, 1000, 850, 1400, WHITE, 6, 0.8);
+  s += pathTag("M 850 1100 Q 930 1150 1000 1100", AMBER, 8, 0.8);
+  s += pathTag("M 850 1300 Q 930 1350 1000 1300", AMBER, 8, 0.8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO — Reaching heavy barrier rope and dark threshold */
+function scene2(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.2, smooth(u));
+  s += '<g ' + camera(zoom, 180, 0) + '>';
+
+  // Hallway converging to barrier
+  s += rrectStroke(CX + 100, 960, 600, 1300, 30, WHITE, 6, 0.4);
+
+  // Heavy velvet ropes (barrier) spanning across
+  s += line(CX - 150, 600, CX - 150, 1400, WHITE, 8, 0.9);
+  s += pathTag("M " + (CX - 150) + " 800 Q " + CX + " " + (800 + Math.sin(u * 20) * 15) + " " + (CX + 250) + " 800", AMBER, 12, 0.9);
+  s += pathTag("M " + (CX - 150) + " 1200 Q " + CX + " " + (1200 + Math.sin(u * 20) * 15) + " " + (CX + 250) + " 1200", AMBER, 12, 0.9);
+
+  // Visitor stepping forward toward rope
+  var stepForward = lerp(350, 520, smooth(u));
+  s += visitor(stepForward, 1100, WHITE, true, false, 1);
+
+  // Dark restricted threshold glowing ahead
+  s += rrect(CX + 350, 960, 220, 1200, 20, "#111111", 0.9);
+  s += rrectStroke(CX + 350, 960, 220, 1200, 20, BLUE, 4, 0.7);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH — Closed door with coral-red question mark icon */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.2, 180, -40) + '>';
+
+  // Doorway threshold from previous scene
+  s += rrect(CX + 350, 960, 260, 1300, 20, "#080808", 0.95);
+  s += rrectStroke(CX + 350, 960, 260, 1300, 20, BLUE, 6, 0.8);
+
+  // Visitor pointing at door
+  s += visitor(520, 1100, WHITE, false, false, 1);
+  // Pointing arm up toward sign
+  s += line(520, 1060, CX + 280, 750, WHITE, 8);
+
+  // Ornate sign icon above door with coral-red question mark
+  s += rrect(CX + 350, 500, 180, 100, 16, DIM, 0.3);
+  s += rrectStroke(CX + 350, 500, 180, 100, 16, WHITE, 4, 0.8);
+
+  // Coral question mark
+  var qPulse = 1 + Math.sin(u * Math.PI * 4) * 0.1;
+  s += '<g transform="translate(' + (CX + 350) + ' 500) scale(' + qPulse + ')">';
+  s += pathTag("M -20 -20 Q 0 -50 20 -20 Q 20 0 0 15 L 0 35", CORAL, 10, 0.9);
+  s += dot(0, 52, 6, CORAL, 0.9);
+  s += '</g>';
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND — Signal-blue vacuum seal chamber & environmental controls */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.1, 100, 0) + '>';
+
+  // Door frame morphs into signal-blue vacuum seal chamber glass partition
+  var glassW = lerp(260, 700, smooth(u));
+  s += rrect(CX + 150, 960, glassW, 1400, 30, "#0A1B35", 0.75);
+  s += rrectStroke(CX + 150, 960, glassW, 1400, 30, BLUE, 8, 0.9);
+
+  // Glowing particle filters inside chamber
+  for (var p = 0; p < 12; p++) {
+    var px = CX + 150 + (rnd(p) - 0.5) * 500;
+    var py = 400 + (rnd(p + 15) * 1000) + Math.sin(u * Math.PI * 2 + p) * 30;
+    s += dot(px, py, 6, BLUE, 0.6 + 0.4 * rnd(p));
+  }
+
+  // Humidity & light monitor gauges
+  s += rrect(CX + 250, 500, 160, 90, 12, "#000000", 0.8);
+  s += rrectStroke(CX + 250, 500, 160, 90, 12, BLUE, 3, 0.9);
+  // gauge needle
+  s += line(CX + 250, 520, CX + 230, 480, AMBER, 4);
+  s += dot(CX + 250, 520, 6, AMBER, 1);
+
+  s += rrect(CX + 250, 630, 160, 90, 12, "#000000", 0.8);
+  s += rrectStroke(CX + 250, 630, 160, 90, 12, BLUE, 3, 0.9);
+  s += line(CX + 250, 650, CX + 280, 610, BLUE, 4);
+  s += dot(CX + 250, 650, 6, BLUE, 1);
+
+  // Precious fragile artifact protected inside
+  s += rrect(CX + 150, 1100, 180, 240, 20, "#111111", 0.9);
+  s += rrectStroke(CX + 150, 1100, 180, 240, 20, AMBER, 4, 0.8);
+  // artifact glyph (crown / scroll)
+  s += pathTag("M " + (CX + 120) + " 1180 L " + (CX + 150) + " 1040 L " + (CX + 180) + " 1180 Z", AMBER, 6, 0.9);
+
+  // Visitor observing calmly outside
+  s += visitor(220, 1100, WHITE, false, false, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE — Coral-red photon streaks causing artifact decay */
+function scene5(u) {
+  var s = '';
+  // Macro zoom on artifact
+  s += '<g ' + camera(1.8, 300, -100) + '>';
+
+  s += rrect(CX + 150, 1100, 240, 300, 20, "#160A0A", 0.95);
+  s += rrectStroke(CX + 150, 1100, 240, 300, 20, CORAL, 6, 0.8);
+
+  // Fragile artifact icon in center
+  var decay = smooth(u);
+  var opArt = 1 - decay * 0.7;
+  s += '<g opacity="' + opArt + '">';
+  s += pathTag("M " + (CX + 100) + " 1200 L " + (CX + 150) + " 1020 L " + (CX + 200) + " 1200 Z", AMBER, 8, 1);
+  s += '</g>';
+
+  // Coral-red destructive photon streaks and hand-touch icons hitting artifact
+  for (var i = 0; i < 9; i++) {
+    var angle = i * 0.7 + u * 5;
+    var sx = CX + 150 + Math.cos(angle) * 250;
+    var sy = 1100 + Math.sin(angle) * 250;
+    s += line(sx, sy, CX + 150, 1100, CORAL, 6, 0.8);
+    s += dot(CX + 150 + (rnd(i) - 0.5) * 120 * decay, 1100 + (rnd(i + 5) - 0.5) * 120 * decay, 8, CORAL, 0.9 * decay);
+  }
+
+  // Flaking apart particles floating away
+  for (var p = 0; p < 16; p++) {
+    var fx = CX + 150 + (rnd(p) - 0.5) * 180 + decay * (rnd(p + 3) * 150);
+    var fy = 1100 + (rnd(p + 8) - 0.5) * 180 - decay * (100 + rnd(p + 1) * 200);
+    s += dot(fx, fy, 5, CORAL, Math.max(0, 1 - decay));
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE — Full museum layout with protective signal-blue shield */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Full gallery structural perspective
+  for (var i = 0; i < 7; i++) {
+    var lx = i * 200 - 100;
+    s += line(lx, TOP, lx - 100, BOT, WHITE, 2, 0.15);
+  }
+  s += line(0, TOP, W, TOP, WHITE, 6, 0.4);
+  s += line(0, BOT, W, BOT, WHITE, 6, 0.4);
+
+  // Open display areas (amber)
+  s += rrect(250, 960, 220, 1100, 20, AMBER, 0.1);
+  s += rrectStroke(250, 960, 220, 1100, 20, AMBER, 3, 0.5);
+
+  // Protected vault area (signal blue with shield icon overlay)
+  s += rrect(830, 960, 260, 1100, 20, BLUE, 0.2);
+  s += rrectStroke(830, 960, 260, 1100, 20, BLUE, 6, 0.9);
+
+  // Signal-blue shield overlay pulsing gently
+  var shieldPulse = 1 + Math.sin(u * Math.PI * 3) * 0.05;
+  s += '<g transform="translate(830 960) scale(' + shieldPulse + ')">';
+  s += '<path d="M 0 -80 L 60 -40 L 60 30 Q 60 90 0 120 Q -60 90 -60 30 L -60 -40 Z" fill="none" stroke="' + BLUE + '" stroke-width="10" opacity="0.95"/>';
+  s += pathTag("M -20 10 L -5 30 L 30 -20", WHITE, 10, 0.95);
+  s += '</g>';
+
+  // Visitor stepping back, nodding, understanding
+  var finalVisX = lerp(420, 480, smooth(u));
+  s += visitor(finalVisX, 1150, WHITE, false, false, 1);
+  // Gentle nod angle/line
+  s += line(finalVisX, 1060, finalVisX + 20, 1070, WHITE, 7);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

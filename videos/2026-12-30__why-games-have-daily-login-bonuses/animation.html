@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Games Make You Log In Daily</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> habit loop mechanism
+var AMBER = "#F2A93B";              // warm amber  -> hero reward box / streaks
+var CORAL = "#FF5B5B";              // coral red   -> broken streak / loss aversion
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape helpers ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* Stickman helper */
+function stickman(x, y, scale, col, pose) {
+  scale = scale || 1;
+  col = col || WHITE;
+  var g = '<g transform="translate(' + x + ' ' + y + ') scale(' + scale + ')">';
+  g += dot(0, -180, 26, col);                          // head
+  g += line(0, -154, 0, -50, col, 10);                 // spine
+  
+  if (pose === 'reach') {
+    g += line(0, -120, 80, -150, col, 9);              // right arm reaching up
+    g += line(0, -120, -50, -80, col, 9);             // left arm
+    g += line(0, -50, 35, 50, col, 10);                // right leg
+    g += line(0, -50, -35, 50, col, 10);               // left leg
+  } else if (pose === 'tap') {
+    g += line(0, -120, 50, -100, col, 9);              // right arm tapping
+    g += line(0, -120, -40, -90, col, 9);             // left arm
+    g += line(0, -50, 25, 50, col, 10);                // right leg
+    g += line(0, -50, -25, 50, col, 10);               // left leg
+  } else if (pose === 'shock') {
+    g += line(0, -120, 60, -170, col, 9);              // arms up in shock
+    g += line(0, -120, -60, -170, col, 9);
+    g += line(0, -50, 45, 50, col, 10);
+    g += line(0, -50, -45, 50, col, 10);
+  } else if (pose === 'walk') {
+    g += line(0, -120, 50, -80, col, 9);
+    g += line(0, -120, -50, -100, col, 9);
+    g += line(0, -50, 40, 50, col, 10);
+    g += line(0, -50, -30, 50, col, 10);
+  } else {
+    // neutral / stand
+    g += line(0, -120, 50, -80, col, 9);
+    g += line(0, -120, -50, -80, col, 9);
+    g += line(0, -50, 30, 50, col, 10);
+    g += line(0, -50, -30, 50, col, 10);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.15, smooth(u * 0.8));
+  var panY = lerp(0, 120, smooth(u * 0.9));
+  s += '<g ' + camera(zoom, 0, panY) + '>';
+
+  // Background perspective lines
+  for (var i = -4; i <= 4; i++) {
+    s += line(CX + i * 180, TOP, CX + i * 360, BOT, WHITE, 2, 0.08);
+  }
+
+  // Stickman holding phone
+  s += stickman(CX - 180, 1100, 1.2, WHITE, 'reach');
+  // Phone outline
+  s += rrectStroke(CX - 180, 1020, 90, 160, 16, WHITE, 6, 0.9);
+
+  // Hero Amber Reward Box pops up in center
+  var boxScale = easeOut(ramp(u, 0.15, 0.45));
+  var floatY = Math.sin(u * Math.PI * 4) * 15;
+  if (boxScale > 0) {
+    s += '<g transform="translate(' + CX + ' ' + (720 + floatY) + ') scale(' + boxScale + ')">';
+    s += rrect(0, 0, 320, 240, 32, AMBER, 0.95);
+    s += rrectStroke(0, 0, 290, 210, 24, WHITE, 6, 0.6);
+    // Ribbon / Bow on box
+    s += rrect(0, 0, 80, 240, 10, WHITE, 0.3);
+    s += rrect(0, 0, 320, 70, 10, WHITE, 0.3);
+    // Sparkles
+    var pulseR = 140 + Math.sin(u * 20) * 20;
+    s += ring(0, 0, pulseR, AMBER, 4, 0.6 * (1 - u * 0.5));
+    s += '</g>';
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO */
+function scene2(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Ambient lines
+  for (var i = -3; i <= 3; i++) {
+    s += line(CX + i * 220, TOP, CX + i * 220, BOT, WHITE, 2, 0.06);
+  }
+
+  s += stickman(CX, 1150, 1.1, WHITE, 'tap');
+
+  // The Amber Box from scene 1 expands horizontally into a 7-day calendar row
+  var expand = smooth(ramp(u, 0.0, 0.4));
+  var rowWidth = lerp(320, 920, expand);
+  var rowX = CX;
+  var rowY = 650;
+
+  s += rrect(rowX, rowY, rowWidth, 140, 30, '#1a1a1a', 0.95);
+  s += rrectStroke(rowX, rowY, rowWidth, 140, 30, AMBER, 6, 0.9);
+
+  // 7 slots inside the calendar row
+  if (expand > 0.6) {
+    var slotAlpha = ramp(u, 0.4, 0.7);
+    for (var i = 0; i < 7; i++) {
+      var sx = rowX - 380 + i * 126;
+      var isClaimed = i === 0;
+      var col = isClaimed ? AMBER : DIM;
+      s += rrect(sx, rowY, 90, 100, 18, col, slotAlpha * (isClaimed ? 0.9 : 0.3));
+      s += rrectStroke(sx, rowY, 90, 100, 18, WHITE, 3, slotAlpha * 0.5);
+    }
+  }
+
+  // Tapping hand / cursor moving to claim
+  var tapProg = ramp(u, 0.5, 0.8);
+  var handX = lerp(CX + 400, CX - 380, tapProg);
+  var handY = lerp(rowY - 120, rowY, tapProg);
+  s += dot(handX, handY, 24, AMBER, 0.9);
+  s += line(handX, handY, handX, handY + 60, AMBER, 8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH */
+function scene3(u) {
+  var s = '';
+  var tilt = Math.sin(u * Math.PI * 2) * 2;
+  s += '<g ' + camera(1.0, 0, 0) + ' transform="rotate(' + tilt + ' ' + CX + ' ' + CY + ')">';
+
+  // Coral red tint flash background
+  var flash = Math.sin(u * Math.PI * 4) * 0.15 + 0.15;
+  s += '<rect x="0" y="0" width="1080" height="1920" fill="' + CORAL + '" opacity="' + flash + '"/>';
+
+  s += stickman(CX, 1200, 1.1, CORAL, 'shock');
+
+  // Calendar row morphs into a giant gift tag held by stickman
+  var tagY = 700;
+  s += '<g transform="translate(' + CX + ' ' + tagY + ')">';
+  // Tag polygon path
+  var tagPath = "M -180 -120 L 180 -120 L 240 0 L 180 120 L -180 120 Z";
+  s += pathTag(tagPath, WHITE, 8, 0.9);
+  s += rrect(0, 0, 360, 240, 20, '#111', 0.9);
+  s += pathTag(tagPath, CORAL, 6, 0.9);
+  // Hole in tag
+  s += ring(0, -80, 20, WHITE, 6, 0.9);
+
+  // Question mark inside tag
+  s += pathTag("M -30 -20 Q -30 -60 0 -60 Q 30 -60 30 -20 Q 30 20 0 30 L 0 60", AMBER, 14, 0.9);
+  s += dot(0, 90, 8, AMBER, 0.9);
+
+  s += '</g>';
+
+  // String connecting stickman to tag
+  s += line(CX, 1080, CX, tagY + 120, WHITE, 4, 0.8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0);
+
+  // Background gear tracks
+  for (var r = 200; r < 900; r += 200) {
+    s += ring(CX, 800, r, BLUE, 2, 0.15);
+  }
+
+  s += stickman(CX, 1150, 1.1, WHITE, 'neutral');
+
+  // Gift tag morphs into signal blue interlocking gears / habit loop machinery
+  var rot1 = u * Math.PI * 4;
+  var rot2 = -u * Math.PI * 4;
+
+  // Center main gear
+  s += '<g transform="translate(' + CX + ' 750) rotate(' + (rot1 * 30) + ')">';
+  s += ring(0, 0, 180, BLUE, 16, 0.85);
+  for (var i = 0; i < 8; i++) {
+    var ang = (i / 8) * Math.PI * 2;
+    var x1 = Math.cos(ang) * 160, y1 = Math.sin(ang) * 160;
+    var x2 = Math.cos(ang) * 210, y2 = Math.sin(ang) * 210;
+    s += line(x1, y1, x2, y2, BLUE, 22);
+  }
+  s += ring(0, 0, 60, '#000', 10, 1);
+  s += '</g>';
+
+  // Interlocking side gear left
+  s += '<g transform="translate(' + (CX - 240) + ' 750) rotate(' + (rot2 * 30) + ')">';
+  s += ring(0, 0, 120, BLUE, 12, 0.85);
+  for (var j = 0; j < 6; j++) {
+    var ang2 = (j / 6) * Math.PI * 2;
+    s += line(Math.cos(ang2)*105, Math.sin(ang2)*105, Math.cos(ang2)*145, Math.sin(ang2)*145, BLUE, 16);
+  }
+  s += '</g>';
+
+  // Interlocking side gear right
+  s += '<g transform="translate(' + (CX + 240) + ' 750) rotate(' + (rot2 * 30) + ')">';
+  s += ring(0, 0, 120, BLUE, 12, 0.85);
+  for (var k = 0; k < 6; k++) {
+    var ang3 = (k / 6) * Math.PI * 2;
+    s += line(Math.cos(ang3)*105, Math.sin(ang3)*105, Math.cos(ang3)*145, Math.sin(ang3)*145, BLUE, 16);
+  }
+  s += '</g>';
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE */
+function scene5(u) {
+  var s = '';
+  var shake = Math.sin(u * 50) * 6 * (u < 0.3 ? 1 : 0);
+  s += '<g ' + camera(1.0, shake, 0) + '>';
+
+  s += stickman(CX, 1150, 1.1, WHITE, 'shock');
+
+  // Gear machinery stays in background but one link snaps in CORAL RED
+  s += '<g transform="translate(' + CX + ' 750)">';
+  s += ring(0, 0, 180, BLUE, 16, 0.4);
+  // Broken link segment
+  s += pathTag("M 120 -120 Q 180 -180 240 -140", CORAL, 24, 0.95);
+  s += '</g>';
+
+  // Falling weight / anchor drops from top hitting down
+  var dropY = lerp(200, 1100, easeIn(ramp(u, 0.1, 0.5)));
+  s += '<g transform="translate(' + CX + ' ' + dropY + ')">';
+  s += rrect(0, 0, 180, 180, 24, CORAL, 0.95);
+  s += rrectStroke(0, 0, 150, 150, 16, WHITE, 6, 0.9);
+  // Heavy chain leading up
+  s += line(0, -90, 0, -900, CORAL, 10, 0.8);
+  s += '</g>';
+
+  // Impact shockwave ring
+  if (u > 0.4 && u < 0.8) {
+    var waveR = (u - 0.4) * 600;
+    s += ring(CX, 1150, waveR, CORAL, 6, clamp(1 - (u - 0.4) * 2.5, 0, 1));
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  var zoomOut = lerp(1.1, 1.0, smooth(u));
+  s += '<g ' + camera(zoomOut, 0, 0) + '>';
+
+  // Background calm grid
+  for (var i = -4; i <= 4; i++) {
+    s += line(CX + i * 200, TOP, CX + i * 200, BOT, WHITE, 2, 0.05);
+  }
+
+  // Stickman from scene 1 returns in wide framing, calmly walking away / ignoring box
+  var walkX = lerp(CX - 150, CX - 350, smooth(u));
+  s += stickman(walkX, 1150, 1.1, WHITE, 'walk');
+
+  // Amber reward box fades away in the background
+  var boxFade = lerp(0.9, 0.0, smooth(ramp(u, 0.0, 0.5)));
+  if (boxFade > 0.01) {
+    s += '<g transform="translate(' + (CX + 200) + ' 750) scale(0.7)" opacity="' + boxFade + '">';
+    s += rrect(0, 0, 280, 200, 28, AMBER, 0.8);
+    s += rrectStroke(0, 0, 250, 170, 20, WHITE, 5, 0.8);
+    s += '</g>';
+  }
+
+  // Open loop / checkmark symbol shining in freedom
+  var checkAlpha = smooth(ramp(u, 0.4, 0.8));
+  if (checkAlpha > 0) {
+    s += '<g transform="translate(' + CX + ' 500)" opacity="' + checkAlpha + '">';
+    s += ring(0, 0, 90, AMBER, 8, 0.9);
+    s += pathTag("M -35 0 L -10 30 L 40 -30", AMBER, 12, 0.9);
+    s += '</g>';
+  }
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

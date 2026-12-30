@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You walk into the gym after a long day, muscles heavy, simply wanting to finish your workout quickly and head back home.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "You step onto the workout floor, but everywhere you look, giant glass walls stare back at you from every single angle.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "At first you assume it is just for checking your form, a helpful guide to keep your posture safe and your joints protected.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "Then you realize the hidden loop: your brain treats every reflection as another person watching your every single move.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "The cost of this constant visibility is quiet mental exhaustion, as your focus shifts from physical effort to public perception.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Tomorrow you will lift under the glass again, but now you see the invisible crowd inside the glass watching you.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

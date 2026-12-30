@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Gyms Have So Many Mirrors</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> gym system / mirrors
+var AMBER = "#F2A93B";              // warm amber  -> user / effort
+var CORAL = "#FF5B5B";              // coral red   -> naive posture assumption
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* persistent hero: stick figure lifting a barbell */
+function lifter(x, y, col, barbellLoad, slumped, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  var headY = slumped ? y - 110 : y - 140;
+  var spineY = slumped ? y - 60 : y - 80;
+  
+  // Head
+  g += dot(x, headY, 22, col);
+  // Spine / body
+  g += line(x, headY + 22, x, spineY + 40, col, 10);
+  // Legs
+  g += line(x, spineY + 40, x - 35, y + 60, col, 10);
+  g += line(x - 35, y + 60, x - 45, y + 150, col, 10);
+  g += line(x, spineY + 40, x + 35, y + 60, col, 10);
+  g += line(x + 35, y + 60, x + 45, y + 150, col, 10);
+  // Arms holding barbell
+  var armBendY = slumped ? spineY + 20 : spineY - 20;
+  g += line(x, spineY, x - 75, armBendY, col, 8);
+  g += line(x - 75, armBendY, x - 130, spineY - 30, col, 8);
+  g += line(x, spineY, x + 75, armBendY, col, 8);
+  g += line(x + 75, armBendY, x + 130, spineY - 30, col, 8);
+
+  // Barbell spanning wide
+  var barY = spineY - 30;
+  g += line(x - 320, barY, x + 320, barY, col, 12);
+  // Weights on barbell ends
+  g += rrect(x - 310, barY, 30, 80, 8, barbellLoad, 1);
+  g += rrect(x + 310, barY, 30, 80, 8, barbellLoad, 1);
+  g += rrect(x - 260, barY, 20, 64, 6, barbellLoad, 1);
+  g += rrect(x + 260, barY, 20, 64, 6, barbellLoad, 1);
+
+  g += '</g>';
+  return g;
+}
+
+/* persistent room depth cues */
+function roomGrid(op) {
+  op = (op == null ? 0.15 : op);
+  var g = '';
+  // Floor and ceiling perspective lines
+  g += line(120, TOP, 300, BOT, WHITE, 2, op);
+  g += line(960, TOP, 780, BOT, WHITE, 2, op);
+  g += line(120, TOP, 960, TOP, WHITE, 2, op);
+  g += line(300, BOT, 780, BOT, WHITE, 2, op);
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES (0-10s, 10-20s, 20-30s, 30-40s, 40-50s, 50-60s)
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED — walking in tired */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.05, 1.0, smooth(u));
+  var walkX = lerp(CX - 150, CX, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  s += roomGrid(0.12);
+  
+  // Faint ambient gym equipment in background
+  for (var i = 0; i < 4; i++) {
+    var gx = 200 + i * 220;
+    s += rrectStroke(gx, 700, 100, 500, 16, DIM, 4, 0.2);
+  }
+
+  // Tired heavy footsteps trail
+  var fade = ramp(u, 0.0, 0.4);
+  s += line(150, 1200, 930, 1200, WHITE, 4, 0.3 * fade);
+
+  // Lifter dragging barbell in
+  s += lifter(walkX, 1150, AMBER, AMBER, true, 0.9 + 0.1 * smooth(u));
+
+  // Focus beam
+  s += ring(walkX, 950, 220 + Math.sin(u * Math.PI * 4) * 20, AMBER, 2, 0.25 * fade);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO — giant glass mirrors snap into place */
+function scene2(u) {
+  var s = '';
+  var snap = smooth(ramp(u, 0.0, 0.25));
+  var mirrorW = lerp(0, 360, snap);
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += roomGrid(0.2);
+
+  // Giant glass mirror panels snapping on left and right walls
+  s += rrect(200, 960, mirrorW, 1300, 24, BLUE, 0.18);
+  s += rrectStroke(200, 960, mirrorW, 1300, 24, BLUE, 8, 0.85 * snap);
+
+  s += rrect(880, 960, mirrorW, 1300, 24, BLUE, 0.18);
+  s += rrectStroke(880, 960, mirrorW, 1300, 24, BLUE, 8, 0.85 * snap);
+
+  // Reflected silhouettes inside the glass panels appearing
+  if (snap > 0.4) {
+    var refOp = (snap - 0.4) * 1.6;
+    s += lifter(200, 1150, BLUE, BLUE, false, 0.4 * refOp);
+    s += lifter(880, 1150, BLUE, BLUE, false, 0.4 * refOp);
+  }
+
+  // Central lifter in room
+  s += lifter(CX, 1150, AMBER, AMBER, false, 1);
+
+  // Soft click ring flash
+  if (u < 0.3) {
+    var flash = 1 - (u / 0.3);
+    s += ring(CX, 960, 400 + u * 800, WHITE, 4, flash * 0.5);
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH — checking form, coral posture lines */
+function scene3(u) {
+  var s = '';
+  var pulseVal = 0.5 + 0.5 * Math.sin(u * Math.PI * 6);
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += roomGrid(0.25);
+
+  // Mirrors persistent
+  s += rrect(180, 960, 320, 1300, 24, BLUE, 0.22);
+  s += rrectStroke(180, 960, 320, 1300, 24, BLUE, 6, 0.7);
+  s += rrect(900, 960, 320, 1300, 24, BLUE, 0.22);
+  s += rrectStroke(900, 960, 320, 1300, 24, BLUE, 6, 0.7);
+
+  // Central lifter
+  s += lifter(CX, 1150, AMBER, AMBER, false, 1);
+
+  // Coral form-alignment guidelines overlaying joints and posture
+  var showForm = smooth(ramp(u, 0.1, 0.4));
+  if (showForm > 0) {
+    s += line(CX, 930, CX, 1200, CORAL, 6, 0.85 * showForm); // spine alignment
+    s += line(CX - 150, 1020, CX + 150, 1020, CORAL, 6, 0.85 * showForm); // shoulder level
+    s += line(CX - 120, 1240, CX + 120, 1240, CORAL, 6, 0.85 * showForm); // knee level
+    s += ring(CX, 1010, 30 + pulseVal * 12, CORAL, 4, 0.8 * showForm);
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND — mirrors multiply into a grid, observation gaze vectors */
+function scene4(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.15, smooth(u));
+  s += '<g ' + camera(zoom, 0, lerp(0, -60, smooth(u))) + '>';
+  s += roomGrid(0.3);
+
+  // Multiplied mirror grid framework
+  for (var row = -1; row <= 1; row++) {
+    for (var side = -1; side <= 1; side += 2) {
+      var mx = CX + side * 420;
+      var my = 960 + row * 520;
+      s += rrect(mx, my, 220, 440, 16, BLUE, 0.25);
+      s += rrectStroke(mx, my, 220, 440, 16, BLUE, 5, 0.8);
+      
+      // Signal blue observation gaze vectors pointing at the lifter
+      var vOp = smooth(ramp(u, 0.2, 0.6));
+      if (vOp > 0) {
+        s += pathTag("M " + mx + " " + my + " L " + CX + " 1150", BLUE, 3, 0.4 * vOp);
+        s += dot(mx, my, 10, BLUE, 0.9 * vOp);
+      }
+    }
+  }
+
+  // Central lifter surrounded by gaze vectors
+  s += lifter(CX, 1150, AMBER, AMBER, false, 1);
+
+  // Pulsing warning rings of visibility
+  var ringExp = (u * 3) % 1;
+  s += ring(CX, 1150, 100 + ringExp * 500, BLUE, 3, (1 - ringExp) * 0.6);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE — exhaustion & gaze pressure pressing down */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.12, 0, -40) + '>';
+
+  // Heavy blue gaze lines pressing down from all mirror boxes
+  var press = smooth(ramp(u, 0.1, 0.7));
+  for (var i = -2; i <= 2; i++) {
+    var lx = CX + i * 200;
+    s += line(lx, 300 + press * 150, lx, 1050, BLUE, 6, 0.55);
+    s += dot(lx, 300 + press * 150, 14, BLUE, 0.9);
+  }
+
+  // Exhausted slumped lifter under pressure
+  s += lifter(CX, 1180, AMBER, AMBER, true, 1);
+
+  // Mental fatigue HUD rings around head
+  var fatiguePulse = Math.sin(u * Math.PI * 8) * 15;
+  s += ring(CX, 1040, 70 + fatiguePulse, AMBER, 4, 0.7);
+  s += ring(CX, 1040, 120 + fatiguePulse, BLUE, 3, 0.5);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE — calm posture, harmonious final composition */
+function scene6(u) {
+  var s = '';
+  var settle = smooth(ramp(u, 0.0, 0.6));
+  var scale = lerp(1.12, 1.0, settle);
+  var ty = lerp(-40, 0, settle);
+
+  s += '<g ' + camera(scale, 0, ty) + '>';
+  s += roomGrid(0.25);
+
+  // Harmonized clean blue mirror frames framing the space
+  s += rrect(300, 960, 360, 1400, 32, BLUE, 0.22);
+  s += rrectStroke(300, 960, 360, 1400, 32, BLUE, 6, 0.85);
+
+  s += rrect(780, 960, 360, 1400, 32, BLUE, 0.22);
+  s += rrectStroke(780, 960, 360, 1400, 32, BLUE, 6, 0.85);
+
+  // Soft rhythmic pulse on the mirror borders indicating acceptance of the system
+  var borderPulse = 0.4 + 0.2 * Math.sin(u * Math.PI * 4);
+  s += rrectStroke(300, 960, 376, 1416, 36, BLUE, 2, borderPulse);
+  s += rrectStroke(780, 960, 376, 1416, 36, BLUE, 2, borderPulse);
+
+  // Centered lifter standing tall and calm with barbell
+  s += lifter(CX, 1150, AMBER, AMBER, false, 1);
+
+  // Calm halo aura behind head
+  s += ring(CX, 1010, 90, AMBER, 3, 0.6 * settle);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
