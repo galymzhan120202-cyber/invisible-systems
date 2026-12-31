@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why the Crosswalk Button Often Does Nothing</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> traffic grid / mechanism
+var AMBER = "#F2A93B";              // warm amber -> pedestrian / desire
+var CORAL = "#FF5B5B";              // coral red  -> naive illusion / false signal
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape helpers ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Stick figure: head, torso, legs, arms */
+function stickFigure(x, y, pose, col, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  var headY = y - 180;
+  g += dot(x, headY, 28, col); // head
+  g += line(x, headY + 28, x, y - 50, col, 10); // torso
+  
+  if (pose === 'tap') {
+    // arm reaching forward to tap
+    g += line(x, headY + 60, x + 75, headY + 60, col, 8);
+    // legs stance
+    g += line(x, y - 50, x - 30, y, col, 9);
+    g += line(x, y - 50, x + 30, y, col, 9);
+  } else if (pose === 'point') {
+    // arm pointing forward/up
+    g += line(x, headY + 60, x + 90, headY + 10, col, 8);
+    g += line(x, y - 50, x - 25, y, col, 9);
+    g += line(x, y - 50, x + 35, y, col, 9);
+  } else if (pose === 'frustrated') {
+    // arms bent upwards in frustration
+    g += line(x, headY + 50, x - 40, headY + 10, col, 8);
+    g += line(x, headY + 50, x + 40, headY + 10, col, 8);
+    g += line(x, y - 50, x - 30, y, col, 9);
+    g += line(x, y - 50, x + 30, y, col, 9);
+  } else {
+    // calm / neutral hands in pockets / down
+    g += line(x, headY + 50, x - 25, y - 70, col, 8);
+    g += line(x, headY + 50, x + 25, y - 70, col, 8);
+    g += line(x, y - 50, x - 20, y, col, 9);
+    g += line(x, y - 50, x + 20, y, col, 9);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* Hero Persistent Element: The yellow crosswalk box */
+function crosswalkBox(bx, by, state, u) {
+  var g = '<g>';
+  // box body
+  var col = (state === 'coral') ? CORAL : (state === 'blue' ? BLUE : AMBER);
+  g += rrect(bx, by, 120, 200, 24, '#1a1a1a', 1);
+  g += rrectStroke(bx, by, 120, 200, 24, col, 8, 1);
+  
+  // button inside
+  var btnLit = (state === 'tap' || state === 'coral') ? (Math.sin(u * 30) > 0) : true;
+  var btnCol = btnLit ? col : WHITE;
+  g += dot(bx, by - 20, 32, '#333333', 1);
+  g += ring(bx, by - 20, 32, btnCol, 6, 1);
+  g += dot(bx, by - 20, 18, btnCol, btnLit ? 0.9 : 0.4);
+
+  // little sign icon / braille dots
+  g += dot(bx - 24, by + 50, 6, WHITE, 0.6);
+  g += dot(bx, by + 50, 6, WHITE, 0.6);
+  g += dot(bx + 24, by + 50, 6, WHITE, 0.6);
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES (0 to 60s, 10s each)
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.05, smooth(u * 0.8));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  
+  // environment: street curb & background
+  s += line(100, 1500, 980, 1500, WHITE, 8, 0.9); // curb line
+  s += line(100, 1520, 980, 1520, WHITE, 3, 0.4);
+  
+  // traffic light pole in distance
+  s += line(850, 1500, 850, 400, WHITE, 10, 0.8);
+  s += rrect(850, 380, 80, 180, 16, '#1a1a1a', 1);
+  s += rrectStroke(850, 380, 80, 180, 16, WHITE, 4, 1);
+  s += dot(850, 330, 22, CORAL, 0.9); // red light lit
+  s += dot(850, 380, 22, DIM, 0.3);
+  s += dot(850, 430, 22, DIM, 0.3);
+
+  // Hero Box
+  var bx = 280, by = 1100;
+  s += line(280, 1500, 280, 1200, WHITE, 10, 0.8); // mounting pole
+  s += crosswalkBox(bx, by, 'tap', u);
+
+  // Finger tap glow effect
+  var tapCycle = (u * 8) % 1;
+  var glowR = lerp(20, 90, tapCycle);
+  var glowOp = lerp(0.8, 0, tapCycle);
+  s += ring(bx - 60, by - 20, glowR, AMBER, 4, glowOp);
+
+  // Stick figure standing tapping
+  s += stickFigure(460, 1500, 'tap', AMBER, 1);
+
+  // Overhead caption lines / atmosphere
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO */
+function scene2(u) {
+  var s = '';
+  var panX = lerp(0, -180, smooth(u));
+  s += '<g ' + camera(1.05, panX, 0) + '>';
+
+  s += line(100, 1500, 1200, 1500, WHITE, 8, 0.9);
+  s += line(850, 1500, 850, 400, WHITE, 10, 0.8);
+  s += rrect(850, 380, 80, 180, 16, '#1a1a1a', 1);
+  s += rrectStroke(850, 380, 80, 180, 16, WHITE, 4, 1);
+  s += dot(850, 330, 22, CORAL, 0.9);
+
+  var bx = 280, by = 1100;
+  s += line(280, 1500, 280, 1200, WHITE, 10, 0.8);
+  s += crosswalkBox(bx, by, 'tap', u);
+
+  // Coral illusion line connecting box to traffic light
+  var lineOp = smooth(ramp(u, 0.1, 0.5));
+  s += pathTag("M " + (bx + 60) + " " + by + " Q 560 700 810 380", CORAL, 6, lineOp * 0.8);
+  s += ring(560, 700, 35 * (1 + 0.3 * Math.sin(u * 20)), CORAL, 3, lineOp);
+
+  // Stick figure pointing at the illusion line
+  s += stickFigure(460, 1500, 'point', AMBER, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  s += line(100, 1500, 980, 1500, WHITE, 8, 0.9);
+  
+  // Fast blue car streaks across the road
+  for (var i = 0; i < 4; i++) {
+    var carX = ((u * 1200 + i * 350) % 1200) - 100;
+    s += rrect(carX, 1350, 160, 60, 20, BLUE, 0.8);
+    s += dot(carX - 50, 1385, 16, WHITE, 0.9);
+    s += dot(carX + 50, 1385, 16, WHITE, 0.9);
+    s += line(carX - 100, 1350, carX - 180, 1350, BLUE, 6, 0.4); // motion blur streak
+  }
+
+  var bx = 280, by = 1100;
+  s += line(280, 1500, 280, 1200, WHITE, 10, 0.8);
+  s += crosswalkBox(bx, by, 'coral', u);
+
+  // Stick figure in frustrated pose
+  s += stickFigure(460, 1500, 'frustrated', AMBER, 1);
+
+  // Frustration sparks / coral flashes
+  if ((u * 10) % 1 > 0.5) {
+    s += ring(460, 1280, 50, CORAL, 4, 0.7);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND */
+function scene4(u) {
+  var s = '';
+  var zoom = lerp(1.0, 1.8, smooth(u * 0.7));
+  var ty = lerp(0, 350, smooth(u * 0.7));
+  s += '<g ' + camera(zoom, 0, ty) + '>';
+
+  var bx = 450, by = 900;
+  // X-Ray box view open
+  s += rrect(bx, by, 320, 520, 36, '#080c14', 0.95);
+  s += rrectStroke(bx, by, 320, 520, 36, BLUE, 8, 1);
+
+  // Internal gear clockwork system (signal blue)
+  var rot = u * 180;
+  s += '<g transform="rotate(' + rot + ' ' + (bx - 70) + ' ' + (by - 80) + ')">';
+  s += ring(bx - 70, by - 80, 90, BLUE, 10, 0.9);
+  for (var g = 0; g < 6; g++) {
+    var ang = g * Math.PI / 3;
+    s += line(bx - 70, by - 80, bx - 70 + Math.cos(ang) * 110, by - 80 + Math.sin(ang) * 110, BLUE, 8, 0.9);
+  }
+  s += '</g>';
+
+  // Second counter-rotating gear
+  s += '<g transform="rotate(' + (-rot * 1.5) + ' ' + (bx + 80) + ' ' + (by + 90) + ')">';
+  s += ring(bx + 80, by + 90, 70, WHITE, 8, 0.8);
+  for (var h = 0; h < 4; h++) {
+    var ang2 = h * Math.PI / 2;
+    s += line(bx + 80, by + 90, bx + 80 + Math.cos(ang2) * 85, by + 90 + Math.sin(ang2) * 85, WHITE, 6, 0.8);
+  }
+  s += '</g>';
+
+  // Center axis dot
+  s += dot(bx - 70, by - 80, 20, BLUE, 1);
+  s += dot(bx + 80, by + 90, 16, WHITE, 1);
+
+  // Connecting timer circuit line
+  s += pathTag("M " + bx + " " + (by + 200) + " L " + bx + " " + (by + 300) + " L 800 1400", BLUE, 6, 0.8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.2, 0, 150) + '>';
+
+  var bx = 450, by = 900;
+  s += rrect(bx, by, 320, 520, 36, '#080c14', 0.95);
+  s += rrectStroke(bx, by, 320, 520, 36, CORAL, 8, 1);
+
+  // Disconnected / snapped wires inside
+  s += pathTag("M " + (bx - 100) + " " + (by - 150) + " Q " + (bx - 20) + " " + (by - 50) + " " + (bx - 120) + " " + by, CORAL, 8, 0.9);
+  s += pathTag("M " + (bx + 100) + " " + (by - 150) + " Q " + (bx + 30) + " " + (by + 50) + " " + (bx + 120) + " " + (by + 100), CORAL, 8, 0.9);
+
+  // Coral red question marks exploding out
+  var qProg = smooth(ramp(u, 0.1, 0.7));
+  for (var i = 0; i < 5; i++) {
+    var ang = (i / 5) * Math.PI * 2 + u * 2;
+    var dist = lerp(40, 280, qProg);
+    var qx = bx + Math.cos(ang) * dist;
+    var qy = by + Math.sin(ang) * dist;
+    s += dot(qx, qy, 22, CORAL, 0.85);
+    s += line(qx, qy - 10, qx, qy + 10, WHITE, 6, 0.9);
+  }
+
+  // Stick figure looking down disappointed
+  s += stickFigure(CX, 1600, 'frustrated', AMBER, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(1.2, 1.0, smooth(u));
+  var ty = lerp(150, 0, smooth(u));
+  s += '<g ' + camera(scale, 0, ty) + '>';
+
+  s += line(100, 1500, 980, 1500, WHITE, 8, 0.9);
+  s += line(850, 1500, 850, 400, WHITE, 10, 0.8);
+  s += rrect(850, 380, 80, 180, 16, '#1a1a1a', 1);
+  s += rrectStroke(850, 380, 80, 180, 16, WHITE, 4, 1);
+  s += dot(850, 330, 22, CORAL, 0.9);
+
+  var bx = 280, by = 1100;
+  s += line(280, 1500, 280, 1200, WHITE, 10, 0.8);
+  s += crosswalkBox(bx, by, 'blue', u);
+
+  // Subtle visible blue timer pulse running in background grid
+  var timerRingOp = 0.3 + 0.3 * Math.sin(u * Math.PI * 4);
+  s += ring(bx, by, 90 + 30 * (u % 1), BLUE, 4, timerRingOp);
+
+  // Calm stick figure with hands in pockets / neutral stance
+  s += stickFigure(460, 1500, 'calm', AMBER, 1);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

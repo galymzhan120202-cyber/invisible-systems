@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Your Phone Suggests Who to Call</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> underlying algorithm
+var AMBER = "#F2A93B";              // warm amber  -> user's intent
+var CORAL = "#FF5B5B";              // coral red   -> naive assumption
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* stick-figure user */
+function person(x, y, col, pose, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += dot(x, y - 180, 26, col); // head
+  g += line(x, y - 154, x, y - 60, col, 10); // body
+  if (pose === 'point') {
+    g += line(x, y - 120, x + 70, y - 150, col, 8); // pointing arm
+    g += line(x, y - 60, x - 30, y, col, 8); // left leg
+    g += line(x, y - 60, x + 30, y, col, 8); // right leg
+  } else if (pose === 'hold') {
+    g += line(x, y - 120, x + 40, y - 90, col, 8); // holding arm
+    g += line(x, y - 60, x - 25, y, col, 8);
+    g += line(x, y - 60, x + 25, y, col, 8);
+  } else {
+    // neutral / stand
+    g += line(x, y - 120, x - 40, y - 80, col, 8);
+    g += line(x, y - 120, x + 40, y - 80, col, 8);
+    g += line(x, y - 60, x - 25, y, col, 8);
+    g += line(x, y - 60, x + 25, y, col, 8);
+  }
+  g += '</g>';
+  return g;
+}
+
+/* Hero Element: Phone Outline that morphs through scenes */
+function heroPhone(uScene, stateType, morphVal) {
+  var s = '';
+  var px = CX, py = 920, pw = 520, ph = 1040, pr = 56;
+
+  if (stateType === 'outline-avatar') {
+    // Scene 1: Glowing phone with stick-figure user + avatar popup
+    s += rrectStroke(px, py, pw, ph, pr, AMBER, 10, 0.9);
+    s += rrect(px, py - 320, pw - 80, 240, 28, BLUE, 0.25);
+    s += rrectStroke(px, py - 320, pw - 80, 240, 28, BLUE, 4, 0.8);
+    // Avatar face inside top box
+    s += dot(px, py - 360, 48, WHITE, 0.95);
+    s += line(px - 22, py - 270, px + 22, py - 270, WHITE, 6);
+    // user holding phone at bottom
+    s += person(px - 140, py + 520, WHITE, 'hold');
+    s += rrect(px - 100, py + 380, 60, 90, 16, AMBER, 0.9); // phone in hand
+  } else if (stateType === 'question') {
+    // Scene 2: Phone outline with coral question mark
+    s += rrectStroke(px, py, pw, ph, pr, WHITE, 8, 0.8);
+    s += person(px - 220, py + 520, WHITE, 'point');
+    // Pulsing coral question mark
+    var qScale = 1 + 0.15 * Math.sin(morphVal * Math.PI * 4);
+    s += '<g transform="translate(' + px + ' ' + (py - 80) + ') scale(' + qScale + ')">';
+    s += pathTag("M -40 -100 C -40 -180, 40 -180, 40 -100 C 40 -50, 0 -40, 0 20", CORAL, 16, 0.95);
+    s += dot(0, 90, 14, CORAL, 0.95);
+    s += '</g>';
+  } else if (stateType === 'maze') {
+    // Scene 3: Chaotic maze lines inside phone
+    s += rrectStroke(px, py, pw, ph, pr, WHITE, 8, 0.7);
+    for (var i = 0; i < 12; i++) {
+      var mx1 = px - 200 + rnd(i) * 400;
+      var my1 = py - 400 + rnd(i + 5) * 800;
+      var mx2 = px - 200 + rnd(i + 10) * 400;
+      var my2 = py - 400 + rnd(i + 15) * 800;
+      var col = (i % 3 === 0) ? CORAL : WHITE;
+      s += line(mx1, my1, mx2, my2, col, 6, 0.6);
+    }
+  } else if (stateType === 'grid') {
+    // Scene 4: Organized grid / clock & tally bars in signal blue
+    s += rrectStroke(px, py, pw, ph, pr, BLUE, 8, 0.9);
+    s += ring(px, py - 260, 160, BLUE, 8, 0.85);
+    // clock hands
+    s += line(px, py - 260, px + 80, py - 320, WHITE, 8);
+    s += line(px, py - 260, px - 60, py - 180, BLUE, 6);
+    // tally bars rising
+    for (var b = 0; b < 4; b++) {
+      var barH = 80 + b * 50 * smooth(morphVal);
+      s += rrect(px - 160 + b * 110, py + 260 - barH / 2, 70, barH, 12, BLUE, 0.85);
+    }
+  } else if (stateType === 'rails') {
+    // Scene 5: Guide rails locking movement
+    s += rrectStroke(px, py, pw, ph, pr, BLUE, 6, 0.5);
+    s += line(px - 100, py - 400, px - 100, py + 400, AMBER, 12, 0.9);
+    s += line(px + 100, py - 400, px + 100, py + 400, BLUE, 8, 0.5);
+    // looping guide tracks
+    s += pathTag("M " + (px - 100) + " " + (py + 200) + " C " + (px - 250) + " " + (py + 200) + ", " + (px - 250) + " " + (py - 200) + ", " + (px - 100) + " " + (py - 200), AMBER, 8, 0.7);
+    s += person(px - 100, py + 120, WHITE, 'neutral');
+    s += dot(px - 100, py + 120 - 70, 16, AMBER);
+  } else if (stateType === 'clockwork') {
+    // Scene 6: Calm stable phone with glowing clockwork
+    s += rrectStroke(px, py, pw, ph, pr, WHITE, 8, 0.9);
+    s += ring(px, py, 200, BLUE, 10, 0.9);
+    var handAngle = morphVal * Math.PI * 2;
+    s += line(px, py, px + Math.cos(handAngle) * 140, py + Math.sin(handAngle) * 140, WHITE, 10);
+    s += dot(px, py, 20, AMBER);
+    s += person(px, py + 600, WHITE, 'neutral', 0.9);
+  }
+
+  return s;
+}
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.08, 1.0, smooth(u * 0.8));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  s += heroPhone(u, 'outline-avatar', u);
+  // floating UI particles
+  for (var i = 0; i < 5; i++) {
+    var px = CX - 300 + rnd(i) * 600;
+    var py = 400 + rnd(i + 3) * 1000 - u * 80;
+    s += dot(px, py, 8, WHITE, 0.3);
+  }
+  s += '</g>';
+  return s;
+}
+
+function scene2(u) {
+  var s = '';
+  var shake = Math.sin(u * 30) * 4 * (1 - u);
+  s += '<g ' + camera(1.0, shake, 0) + '>';
+  s += heroPhone(u, 'question', u);
+  s += '</g>';
+  return s;
+}
+
+function scene3(u) {
+  var s = '';
+  var panX = Math.sin(u * Math.PI * 2) * 30;
+  s += '<g ' + camera(1.0, panX, 0) + '>';
+  s += heroPhone(u, 'maze', u);
+  // fading dead ends
+  for (var i = 0; i < 8; i++) {
+    var alpha = Math.max(0, 1 - (u * 1.5 - rnd(i)));
+    s += dot(CX - 200 + rnd(i + 4) * 400, 600 + rnd(i + 8) * 600, 12, CORAL, alpha);
+  }
+  s += '</g>';
+  return s;
+}
+
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += heroPhone(u, 'grid', u);
+  // background grid lines
+  for (var i = 0; i < 6; i++) {
+    s += line(200, 300 + i * 260, 880, 300 + i * 260, BLUE, 2, 0.15);
+  }
+  s += '</g>';
+  return s;
+}
+
+function scene5(u) {
+  var s = '';
+  var zoomOut = lerp(1.0, 0.9, smooth(u));
+  s += '<g ' + camera(zoomOut, 0, 50 * smooth(u)) + '>';
+  s += heroPhone(u, 'rails', u);
+  s += '</g>';
+  return s;
+}
+
+function scene6(u) {
+  var s = '';
+  var scale = lerp(0.9, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  s += heroPhone(u, 'clockwork', u);
+  // final stable calm aura
+  s += ring(CX, 920, 280, AMBER, 4, 0.3 * (0.5 + 0.5 * Math.sin(u * Math.PI * 2)));
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

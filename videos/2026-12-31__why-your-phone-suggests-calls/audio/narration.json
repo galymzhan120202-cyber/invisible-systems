@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You open your phone to make a quick call, and right there at the top, a familiar face appears before you even type a single letter.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "You assume the device is somehow reading your mind or anticipating your exact mood in real time.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You tap around to find some mysterious magic inside the operating system, but there is no secret intelligence at work here.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "Instead, a background mechanism counts every past interaction, sorting your contacts by the exact hour and day of the week.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "The cost of this convenience is that your spontaneity is quietly replaced by a loop of your own predictable routines.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Tomorrow you will see the same face pop up at the exact same hour, because you built the clockwork yourself.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

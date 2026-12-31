@@ -1,0 +1,15 @@
+{
+  "id": "why-your-phone-suggests-calls",
+  "slug": "2026-12-31__why-your-phone-suggests-calls",
+  "title_working": "Why Your Phone Suggests Who to Call",
+  "system": "predictive algorithms based on contact frequency and time",
+  "cluster": "platforms-and-algorithms",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2026-12-31T14:17:20+00:00",
+  "produced_at": "2026-12-31T14:18:59+00:00",
+  "verify": "PASS",
+  "takeaway": "Your phone's call suggestions aren't mind-reading; they are a running tally of your habits mapped across the clock.",
+  "animation_source": "llm"
+}

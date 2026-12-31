@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Open Offices Became Quiet</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+var LX = 372, RX = 708;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> acoustic waves / norms
+var AMBER = "#F2A93B";              // warm amber -> hero stickman / user intent
+var CORAL = "#FF5B5B";              // coral red  -> social friction / warning barrier
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* minimalist desk + seated worker */
+function deskAndWorker(x, y, col, pose, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // Desk
+  g += rrect(x, y + 80, 260, 24, 6, WHITE, 0.85 * op);
+  g += line(x - 110, y + 92, x - 110, y + 180, WHITE, 8, 0.85 * op);
+  g += line(x + 110, y + 92, x + 110, y + 180, WHITE, 8, 0.85 * op);
+  
+  // Computer monitor on desk
+  g += rrect(x, y + 20, 110, 70, 8, col, 0.9);
+  g += line(x, y + 55, x, y + 92, WHITE, 6, 0.8);
+  g += rrect(x, y + 94, 40, 8, 3, WHITE, 0.8);
+
+  // Seated Stick Figure
+  // Head
+  g += dot(x, y - 40, 22, col, op);
+  // Torso
+  g += line(x, y - 18, x, y + 50, col, 9, op);
+  
+  if (pose === 'typing') {
+    // Arms reaching forward to desk
+    g += line(x, y, x - 45, y + 25, col, 7, op);
+    g += line(x, y, x + 45, y + 25, col, 7, op);
+    // Legs seated
+    g += line(x, y + 50, x - 30, y + 110, col, 7, op);
+    g += line(x, y + 50, x + 30, y + 110, col, 7, op);
+  } else if (pose === 'looking') {
+    // Head turned slightly
+    g += line(x, y - 40, x + 12, y - 34, WHITE, 6, op);
+    g += line(x, y, x - 35, y + 40, col, 7, op);
+    g += line(x, y, x + 35, y + 40, col, 7, op);
+    g += line(x, y + 50, x - 25, y + 110, col, 7, op);
+    g += line(x, y + 50, x + 25, y + 110, col, 7, op);
+  } else if (pose === 'shrunk') {
+    // Hunched, defensive
+    g += dot(x, y - 30, 20, col, op);
+    g += line(x, y - 10, x, y + 40, col, 8, op);
+    g += line(x, y + 10, x - 25, y + 30, col, 7, op);
+    g += line(x, y + 10, x + 25, y + 30, col, 7, op);
+  } else {
+    // Default open posture with headphones headband
+    g += ring(x, y - 40, 26, col, 6, 0.9);
+    g += line(x, y, x - 40, y + 30, col, 7, op);
+    g += line(x, y, x + 40, y + 30, col, 7, op);
+    g += line(x, y + 50, x - 25, y + 110, col, 7, op);
+    g += line(x, y + 50, x + 25, y + 110, col, 7, op);
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): 1 YOU + 2 NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.08, smooth(u * 0.9));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  
+  // Ambient open office architectural grid lines
+  for (var x = 200; x <= 900; x += 220) {
+    s += line(x, TOP + 100, x, BOT - 100, WHITE, 2, 0.08);
+  }
+  s += line(200, TOP + 400, 900, TOP + 400, WHITE, 2, 0.08);
+  s += line(200, BOT - 400, 900, BOT - 400, WHITE, 2, 0.08);
+
+  // Warm amber aura around hero desk
+  var glow = 0.4 + 0.2 * Math.sin(u * Math.PI * 3);
+  s += ring(CX, 960, 220, AMBER, 4, glow * 0.6);
+  s += ring(CX, 960, 340, AMBER, 2, glow * 0.3);
+
+  // Hero stickman at center desk expecting bustle
+  s += deskAndWorker(CX, 960, AMBER, 'default', 1);
+
+  // Faint ghost outlines of expected coworkers in background
+  s += deskAndWorker(CX - 320, 600, DIM, 'typing', 0.25);
+  s += deskAndWorker(CX + 320, 600, DIM, 'typing', 0.25);
+  s += deskAndWorker(CX - 320, 1320, DIM, 'typing', 0.25);
+  s += deskAndWorker(CX + 320, 1320, DIM, 'typing', 0.25);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): 3 GO */
+function scene2(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Office layout lines pop in
+  for (var x = 200; x <= 900; x += 220) {
+    s += line(x, TOP + 100, x, BOT - 100, WHITE, 2, 0.15);
+  }
+  s += line(200, TOP + 400, 900, TOP + 400, WHITE, 2, 0.15);
+  s += line(200, BOT - 400, 900, BOT - 400, WHITE, 2, 0.15);
+
+  var popIn = smooth(ramp(u, 0.0, 0.35));
+
+  // Surrounding desks fill with rigid white figures staring straight ahead
+  s += deskAndWorker(CX - 320, 600, WHITE, 'typing', popIn);
+  s += deskAndWorker(CX + 320, 600, WHITE, 'typing', popIn);
+  s += deskAndWorker(CX - 320, 1320, WHITE, 'typing', popIn);
+  s += deskAndWorker(CX + 320, 1320, WHITE, 'typing', popIn);
+  s += deskAndWorker(CX - 320, 960, WHITE, 'typing', popIn);
+  s += deskAndWorker(CX + 320, 960, WHITE, 'typing', popIn);
+
+  // Hero in center with amber aura now subdued
+  s += ring(CX, 960, 180, AMBER, 3, 0.3);
+  s += deskAndWorker(CX, 960, AMBER, 'typing', 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): 4 SEARCH */
+function scene3(u) {
+  var s = '';
+  // Camera orbits hero's head in a tight circle (gentle translation loop)
+  var orbitX = Math.sin(u * Math.PI * 2) * 15;
+  var orbitY = Math.cos(u * Math.PI * 2) * 10;
+  s += '<g ' + camera(1.15, orbitX, orbitY) + '>';
+
+  // Surrounding rigid silent desks
+  s += deskAndWorker(CX - 320, 600, WHITE, 'typing', 0.8);
+  s += deskAndWorker(CX + 320, 600, WHITE, 'typing', 0.8);
+  s += deskAndWorker(CX - 320, 1320, WHITE, 'typing', 0.8);
+  s += deskAndWorker(CX + 320, 1320, WHITE, 'typing', 0.8);
+
+  // Hero looking left and right questioning the silence, looking for a sign
+  var headPose = (Math.floor(u * 4) % 2 === 0) ? 'looking' : 'default';
+  s += deskAndWorker(CX, 960, AMBER, headPose, 1);
+
+  // Floating subtle coral search glyph/sign in corner
+  var signPulse = 0.5 + 0.5 * Math.sin(u * Math.PI * 4);
+  s += rrectStroke(CX + 240, 720, 80, 50, 10, CORAL, 4, signPulse);
+  s += line(CX + 225, 720, CX + 255, 720, CORAL, 4, signPulse);
+  s += dot(CX + 240, 700, 6, CORAL, signPulse);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): 5 FIND */
+function scene4(u) {
+  var s = '';
+  // Zoom out to overhead floor plan view
+  var scale = lerp(1.15, 0.85, smooth(u * 0.4));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+
+  // Full office grid
+  for (var x = 180; x <= 900; x += 180) {
+    s += line(x, TOP, x, BOT, WHITE, 2, 0.2);
+  }
+  s += line(150, 500, 930, 500, WHITE, 2, 0.2);
+  s += line(150, 960, 930, 960, WHITE, 2, 0.2);
+  s += line(150, 1420, 930, 1420, WHITE, 2, 0.2);
+
+  // All desks populated
+  var coords = [
+    [300, 500], [540, 500], [780, 500],
+    [300, 960], [540, 960], [780, 960],
+    [300, 1420], [540, 1420], [780, 1420]
+  ];
+
+  for (var i = 0; i < coords.length; i++) {
+    var col = (i === 4) ? AMBER : WHITE;
+    s += deskAndWorker(coords[i][0], coords[i][1], col, 'typing', 0.9);
+  }
+
+  // Signal blue acoustic waves expanding from a talking figure
+  var waveProg = (u * 3) % 1;
+  var waveR = lerp(40, 500, waveProg);
+  var waveOp = (1 - waveProg) * 0.8;
+  s += ring(540, 500, waveR, BLUE, 4, waveOp);
+  s += ring(540, 500, waveR * 0.6, BLUE, 3, waveOp * 0.8);
+
+  // Intersecting wave bouncing across room
+  var waveProg2 = ((u * 3) + 0.5) % 1;
+  s += ring(780, 960, lerp(30, 400, waveProg2), BLUE, 3, (1 - waveProg2) * 0.6);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): 6 TAKE */
+function scene5(u) {
+  var s = '';
+  // Quick snap-zoom into hero's face / personal zone
+  var zoom = lerp(0.85, 1.35, smooth(u * 0.3));
+  s += '<g ' + camera(zoom, 0, 0) + '>';
+
+  // Faded background office
+  s += deskAndWorker(CX - 320, 600, WHITE, 'typing', 0.3);
+  s += deskAndWorker(CX + 320, 600, WHITE, 'typing', 0.3);
+
+  // Hero opening mouth to speak (upright head, open posture)
+  s += deskAndWorker(CX, 960, AMBER, 'default', 1);
+  // Open mouth indicator
+  s += ring(CX, 960 - 32, 5, AMBER, 3, 0.9);
+
+  // Coral red warning barrier snapping shut around hero
+  var snap = smooth(ramp(u, 0.15, 0.35));
+  var boxW = lerp(400, 220, snap);
+  var boxH = lerp(400, 220, snap);
+  var barOp = 0.85 * smooth(ramp(u, 0.2, 0.5));
+
+  if (barOp > 0.05) {
+    s += rrectStroke(CX, 960 + 20, boxW, boxH, 24, CORAL, 6, barOp);
+    // Pulsing warning ripples
+    var pulseR = 140 + 30 * Math.sin(u * Math.PI * 8);
+    s += ring(CX, 960 + 20, pulseR, CORAL, 2, barOp * 0.5);
+  }
+
+  // After snap, hero shrinks back down
+  if (u > 0.5) {
+    s += deskAndWorker(CX, 960, AMBER, 'shrunk', 1);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): 7 RETURN + 8 CHANGE */
+function scene6(u) {
+  var s = '';
+  // Smooth pull-back to full room view, final callback to scene 1 layout
+  var scale = lerp(1.35, 1.0, smooth(u * 0.5));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+
+  // Ambient grid lines
+  for (var x = 200; x <= 900; x += 220) {
+    s += line(x, TOP + 100, x, BOT - 100, WHITE, 2, 0.12);
+  }
+  s += line(200, TOP + 400, 900, TOP + 400, WHITE, 2, 0.12);
+  s += line(200, BOT - 400, 900, BOT - 400, WHITE, 2, 0.12);
+
+  // Translucent blue barrier lines connecting all desks into a quiet grid
+  var gridReveal = smooth(ramp(u, 0.1, 0.6));
+  if (gridReveal > 0.02) {
+    s += rrectStroke(CX, 960, 760, 1400, 36, BLUE, 4, 0.4 * gridReveal);
+    s += line(CX - 380, 960, CX + 380, 960, BLUE, 3, 0.3 * gridReveal);
+    s += line(CX, 960 - 700, CX, 960 + 700, BLUE, 3, 0.3 * gridReveal);
+  }
+
+  // Desks connected in the grid
+  s += deskAndWorker(CX - 320, 600, WHITE, 'typing', 0.85);
+  s += deskAndWorker(CX + 320, 600, WHITE, 'typing', 0.85);
+  s += deskAndWorker(CX - 320, 1320, WHITE, 'typing', 0.85);
+  s += deskAndWorker(CX + 320, 1320, WHITE, 'typing', 0.85);
+  s += deskAndWorker(CX - 320, 960, WHITE, 'typing', 0.85);
+  s += deskAndWorker(CX + 320, 960, WHITE, 'typing', 0.85);
+
+  // Hero back in center, now part of the shared silent grid
+  s += deskAndWorker(CX, 960, AMBER, 'typing', 1);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
