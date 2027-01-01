@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Supermarkets Group Items Together</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> layout grid / system
+var AMBER = "#F2A93B";              // warm amber  -> shopper / basket / goals
+var CORAL = "#FF5B5B";              // coral red   -> inefficient paths / impulse items
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Hero Stick-Figure with shopping basket */
+function shopper(x, y, col, basketFull, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // Head
+  g += dot(x, y - 110, 22, col);
+  // Body torso
+  g += line(x, y - 88, x, y - 10, col, 9);
+  // Legs walking posture
+  g += line(x, y - 10, x - 22, y + 60, col, 9);
+  g += line(x, y - 10, x + 24, y + 60, col, 9);
+  // Arms holding basket in front
+  g += line(x, y - 60, x + 40, y - 40, col, 8);
+  // Basket
+  var bCol = basketFull ? CORAL : AMBER;
+  g += '<rect x="' + (x + 20) + '" y="' + (y - 45) + '" width="64" height="42" rx="8" fill="none" stroke="' + bCol + '" stroke-width="7"/>';
+  g += line(x + 26, y - 24, x + 78, y - 24, bCol, 5);
+  if (basketFull) {
+    g += dot(x + 40, y - 32, 8, CORAL);
+    g += dot(x + 60, y - 32, 8, AMBER);
+    g += dot(x + 50, y - 54, 8, CORAL);
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED — Store Entrance & Milk Carton Icon */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.04, 1.0, smooth(u * 0.9));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  
+  // Store entrance frame / glass doors outline
+  s += rrectStroke(CX, (TOP + BOT) / 2, 840, BOT - TOP - 100, 36, WHITE, 6, 0.4);
+  s += line(CX, TOP + 80, CX, BOT - 80, WHITE, 4, 0.2);
+
+  // Entrance floor mat
+  s += rrect(CX, BOT - 180, 500, 110, 20, BLUE, 0.15);
+  s += line(CX - 220, BOT - 180, CX + 220, BOT - 180, BLUE, 4, 0.5);
+
+  // Floating milk carton icon ahead (amber target)
+  var milkY = 560 + Math.sin(u * Math.PI * 3) * 12;
+  s += '<g opacity="' + ramp(u, 0.05, 0.25) + '">';
+  s += rrectStroke(CX, milkY, 110, 150, 18, AMBER, 8, 0.9);
+  s += rrect(CX, milkY - 60, 50, 26, 8, AMBER, 0.8); // spout
+  s += '</g>';
+
+  // Direct path trace from shopper to milk
+  var traceLen = smooth(ramp(u, 0.3, 0.8));
+  if (traceLen > 0) {
+    s += '<path d="M ' + (CX - 150) + ' ' + (BOT - 340 + 20) + ' L ' + (CX - 150) + ' ' + lerp(BOT - 340, milkY + 90, traceLen) + '" fill="none" stroke="' + AMBER + '" stroke-width="8" stroke-dasharray="14 10" stroke-linecap="round"/>';
+  }
+
+  // Shopper standing at entrance
+  s += shopper(CX - 150, BOT - 340, WHITE, false, ramp(u, 0.0, 0.2));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO — First Aisle, Cereal & Snacks blocking direct path */
+function scene2(u) {
+  var s = '';
+  var panX = lerp(0, -180, smooth(ramp(u, 0.1, 0.6)));
+  s += '<g ' + camera(1.0, panX, 0) + '>';
+
+  // Aisle walls & shelving units
+  s += rrect(CX - 220, (TOP + BOT) / 2, 280, BOT - TOP - 160, 24, BLUE, 0.22);
+  s += rrect(CX + 280, (TOP + BOT) / 2, 280, BOT - TOP - 160, 24, BLUE, 0.22);
+
+  // Coral red boxes blocking direct path
+  var pop = smooth(ramp(u, 0.15, 0.45));
+  for (var i = 0; i < 4; i++) {
+    var boxY = TOP + 300 + i * 340;
+    s += '<g transform="scale(' + pop + ')" transform-origin="' + CX + ' ' + boxY + '">';
+    s += rrect(CX, boxY, 220, 180, 16, CORAL, 0.9);
+    s += line(CX - 70, boxY - 50, CX + 70, boxY - 50, WHITE, 6, 0.8);
+    s += line(CX - 70, boxY, CX + 70, boxY, WHITE, 6, 0.8);
+    s += '</g>';
+  }
+
+  // Shopper walking right into aisle
+  var walkX = lerp(CX - 320, CX - 60, smooth(ramp(u, 0.05, 0.5)));
+  s += shopper(walkX, BOT - 420, WHITE, false, 1.0);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH — Labyrinth / Zig-zag maze wandering */
+function scene3(u) {
+  var s = '';
+  var zoom = lerp(1.0, 0.72, smooth(ramp(u, 0.0, 0.3)));
+  s += '<g ' + camera(zoom, 0, 40) + '>';
+
+  // Wider Maze Grid Walls (Signal Blue)
+  var wallCols = [220, 540, 860];
+  for (var w = 0; w < wallCols.length; w++) {
+    s += rrect(wallCols[w], CY - 100, 70, 1200, 16, BLUE, 0.35);
+  }
+  // Horizontal shelf partitions
+  s += rrect(CX, TOP + 300, 800, 60, 12, BLUE, 0.3);
+  s += rrect(CX, BOT - 300, 800, 60, 12, BLUE, 0.3);
+
+  // Wandering zig-zag path trail
+  var zigProg = smooth(ramp(u, 0.1, 0.85));
+  var pathD = "M 220 1500 L 220 800 L 820 800 L 820 400 L 400 400";
+  s += pathTag(pathD, CORAL, 8, 0.7);
+
+  // Shopper moving along zig-zag
+  var sx = lerp(220, 400, zigProg);
+  var sy = lerp(1500, 400, zigProg);
+  s += shopper(sx, sy, WHITE, false, 1.0);
+
+  // Question mark / scratch head indicator near dead end
+  if (u > 0.4 && u < 0.8) {
+    s += ring(820, 360, 45, AMBER, 5, 0.8 * Math.sin(u * 20));
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND — Overhead map zoom, Signal Blue grid & perimeter anchor */
+function scene4(u) {
+  var s = '';
+  var unzoom = lerp(0.72, 1.0, smooth(ramp(u, 0.0, 0.35)));
+  s += '<g ' + camera(unzoom, 0, 0) + '>';
+
+  // Signal blue grid layout snapping into place
+  var gridAlpha = ramp(u, 0.05, 0.3);
+  s += rrect(CX, (TOP + BOT) / 2, 920, BOT - TOP - 120, 30, BLUE, 0.12 * gridAlpha);
+  
+  // Perimeter anchor zones (Back wall dairy & staples)
+  s += rrect(CX, TOP + 240, 820, 140, 20, AMBER, 0.4 * gridAlpha);
+  s += line(CX - 300, TOP + 240, CX + 300, TOP + 240, WHITE, 6, 0.9 * gridAlpha);
+
+  // Aisle dividers lighting up in blue
+  for (var i = -1; i <= 1; i++) {
+    s += rrect(CX + i * 280, (TOP + BOT) / 2 + 100, 120, 1000, 20, BLUE, 0.35 * gridAlpha);
+  }
+
+  // Force full loop path arrow in blue
+  var loopPath = "M 200 1500 L 200 400 L 880 400 L 880 1500";
+  s += pathTag(loopPath, BLUE, 10, 0.85);
+
+  s += shopper(CX - 180, BOT - 350, WHITE, false, 1.0);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE — Basket filling with coral impulse items on way to dairy */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Background store aisles fading back
+  s += rrect(CX, (TOP + BOT) / 2, 900, BOT - TOP - 100, 30, BLUE, 0.15);
+
+  // Impulse items popping up along path
+  var dropProg = smooth(ramp(u, 0.1, 0.8));
+  var itemsCount = Math.floor(dropProg * 5);
+
+  for (var i = 0; i < itemsCount; i++) {
+    var ix = CX + (i % 2 === 0 ? -220 : 220);
+    var iy = TOP + 400 + i * 220;
+    s += rrect(ix, iy, 110, 90, 14, CORAL, 0.9);
+    s += dot(ix, iy, 16, WHITE, 0.9);
+  }
+
+  // Shopper moving towards dairy cooler at top
+  var moveY = lerp(BOT - 350, TOP + 320, dropProg);
+  var basketState = dropProg > 0.4;
+  s += shopper(CX, moveY, WHITE, basketState, 1.0);
+
+  // Dairy cooler glowing amber at the top
+  s += rrect(CX, TOP + 220, 700, 110, 20, AMBER, 0.35 + 0.15 * Math.sin(u * 15));
+  s += line(CX - 280, TOP + 220, CX + 280, TOP + 220, WHITE, 7, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE — Wide view, floor plan overlay, store map icon above head */
+function scene6(u) {
+  var s = '';
+  var zoomOut = lerp(1.0, 0.85, smooth(ramp(u, 0.0, 0.4)));
+  s += '<g ' + camera(zoomOut, 0, 0) + '>';
+
+  // Floor plan layout grid visible on floor
+  s += rrect(CX, (TOP + BOT) / 2, 920, BOT - TOP - 80, 32, BLUE, 0.28);
+  s += rrect(CX - 280, (TOP + BOT) / 2, 180, 1100, 16, BLUE, 0.2);
+  s += rrect(CX + 280, (TOP + BOT) / 2, 180, 1100, 16, BLUE, 0.2);
+
+  // Mini overhead store map icon floating above shopper's head
+  var mapAlpha = smooth(ramp(u, 0.2, 0.6));
+  if (mapAlpha > 0) {
+    s += '<g opacity="' + mapAlpha + '">';
+    s += rrect(CX, TOP + 300, 240, 180, 16, BLUE, 0.4);
+    s += rrectStroke(CX, TOP + 300, 240, 180, 16, WHITE, 4, 0.8);
+    // Mini path inside map icon
+    s += pathTag("M " + (CX - 70) + " " + (TOP + 370) + " L " + (CX - 70) + " " + (TOP + 230) + " L " + (CX + 70) + " " + (TOP + 230) + " L " + (CX + 70) + " " + (TOP + 370), AMBER, 5, 0.9);
+    s += '</g>';
+  }
+
+  // Calm shopper walking out towards exit (bottom)
+  var exitProg = smooth(ramp(u, 0.0, 0.8));
+  var walkY = lerp(TOP + 500, BOT - 300, exitProg);
+  s += shopper(CX, walkY, WHITE, true, 1.0);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

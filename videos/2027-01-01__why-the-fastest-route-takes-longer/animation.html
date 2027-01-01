@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why the Fastest Route Sometimes Takes Longer</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+var LX = 372, RX = 708;
+var CARY = 1120;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#4C86F0";  /* routing app / algorithm */
+var AMBER = "#F2A93B";  /* hero stick-figure / car */
+var CORAL = "#FF5B5B";  /* traffic friction / gridlock */
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function chevron(x, y, size, col, op) {
+  var d = "M " + (x - size) + " " + (y + size * 0.55) + " L " + x + " " + (y - size * 0.55) + " L " + (x + size) + " " + (y + size * 0.55);
+  return pathTag(d, col, 14, op);
+}
+
+/* Hero car with stick figure driver & phone/steering wheel morph */
+function heroCar(x, y, col, frustrated, phoneGlow, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // Car body (compresses when frustrated)
+  var bodyW = frustrated ? 110 : 132;
+  var bodyH = frustrated ? 84 : 76;
+  g += '<rect x="' + (x - bodyW/2) + '" y="' + (y - bodyH/2) + '" width="' + bodyW + '" height="' + bodyH + '" rx="22" fill="none" stroke="' + col + '" stroke-width="10"/>';
+  // Wheels
+  g += dot(x - 42, y + bodyH/2 + 6, 11, col);
+  g += dot(x + 42, y + bodyH/2 + 6, 11, col);
+  
+  if (frustrated) {
+    // Frustrated grip on steering wheel
+    g += dot(x, y - 50, 18, col); // head
+    g += line(x - 22, y - 20, x - 10, y - 10, col, 8); // arms gripping wheel
+    g += line(x + 22, y - 20, x + 10, y - 10, col, 8);
+    g += ring(x, y - 12, 22, WHITE, 6, 0.9); // steering wheel
+  } else {
+    // Calm / holding phone
+    g += dot(x, y - 58, 17, col); // head
+    g += line(x, y - 58, x - 26, y - 44, WHITE, 7); // arm looking down
+    // Glowing phone screen
+    g += '<rect x="' + (x - 24) + '" y="' + (y - 40) + '" width="24" height="34" rx="4" fill="#000" stroke="' + BLUE + '" stroke-width="3"/>';
+    if (phoneGlow > 0) {
+      g += '<rect x="' + (x - 20) + '" y="' + (y - 36) + '" width="16" height="26" rx="2" fill="' + BLUE + '" opacity="' + phoneGlow + '"/>';
+      g += line(x - 16, y - 28, x - 8, y - 20, WHITE, 3, phoneGlow);
+    }
+  }
+  g += '</g>';
+  return g;
+}
+
+function guideTracks(op) {
+  op = (op == null ? 0.16 : op);
+  return rrect(LX, (TOP + BOT) / 2, 96, BOT - TOP, 48, BLUE, op) +
+         rrect(RX, (TOP + BOT) / 2, 96, BOT - TOP, 48, BLUE, op);
+}
+
+function laneDashes(x, phase, col, op) {
+  var g = '', gap = 150, dash = 66;
+  var off = (phase % 1) * gap;
+  for (var y = TOP - gap + off; y < BOT; y += gap) {
+    var a = Math.max(y, TOP), b = Math.min(y + dash, BOT);
+    if (b > a) g += line(x, a, x, b, col, 8, op);
+  }
+  return g;
+}
+
+function perspective(op) {
+  op = (op == null ? 0.12 : op);
+  var vy = 60;
+  return line(LX, BOT, CX - 30, vy, WHITE, 2, op) +
+         line(RX, BOT, CX + 30, vy, WHITE, 2, op) +
+         line(LX - 150, BOT, CX - 90, vy, WHITE, 2, op * 0.6) +
+         line(RX + 150, BOT, CX + 90, vy, WHITE, 2, op * 0.6);
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES (0 to 60s)
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.15, smooth(u * 0.9));
+  var driftY = lerp(0, -60, smooth(u * 0.9));
+  s += '<g ' + camera(scale, 0, driftY) + '>';
+  s += perspective(0.12);
+  s += guideTracks(0.15);
+  s += line(LX, TOP, LX, BOT, WHITE, 7, 0.85);
+  s += line(RX, TOP, RX, BOT, WHITE, 7, 0.85);
+  s += laneDashes(LX, u * 1.5, WHITE, 0.22);
+  s += laneDashes(RX, u * 1.2, WHITE, 0.22);
+  
+  // Background slow traffic
+  for (var i = 0; i < 5; i++) {
+    var y = BOT - 100 - i * 320 - u * 80 + rnd(i) * 50;
+    while (y < TOP) y += (BOT - TOP);
+    s += dot(RX, y, 15, DIM, 0.8);
+  }
+  
+  var phonePulse = 0.6 + 0.4 * Math.sin(u * Math.PI * 6);
+  var bob = Math.sin(u * Math.PI * 4) * 4;
+  s += heroCar(LX, CARY + bob, AMBER, false, phonePulse, 1);
+  
+  // Glowing route preview line starting on phone extending upwards
+  s += pathTag("M " + (LX - 12) + " " + (CARY - 30) + " C " + (LX - 12) + " " + (CARY - 200) + " " + CX + " " + (CARY - 400) + " " + CX + " " + (TOP + 100), BLUE, 8, smooth(ramp(u, 0.2, 0.8)));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO */
+function scene2(u) {
+  var s = '';
+  var shake = Math.sin(u * 35) * 3 * pulse(u, 0.2, 0.2);
+  s += '<g ' + camera(1.0, shake, 0) + '>';
+  s += guideTracks(0.2);
+  s += line(LX, TOP, LX, BOT, WHITE, 7, 0.85);
+  s += line(RX, TOP, RX, BOT, WHITE, 7, 0.85);
+
+  s += laneDashes(LX, u * 3.0, WHITE, 0.25);
+  s += laneDashes(RX, u * 1.5, WHITE, 0.15);
+
+  // Brilliant blue detour route arcing across lanes
+  var arcProgress = smooth(ramp(u, 0.05, 0.65));
+  var dRoute = "M " + LX + " " + CARY + " Q " + CX + " " + (CARY - 300) + " " + RX + " " + (TOP + 200);
+  s += pathTag(dRoute, BLUE, 14, 0.9);
+  s += pathTag(dRoute, WHITE, 4, 0.95);
+
+  // Car swerving along the detour arc
+  var carX = lerp(LX, RX, arcProgress);
+  var carY = CARY - Math.sin(arcProgress * Math.PI) * 180;
+  
+  for (var i = 0; i < 5; i++) {
+    var yr = BOT - 60 - i * 300 - u * 200;
+    while (yr < TOP) yr += (BOT - TOP);
+    s += dot(RX, yr, 15, DIM, 0.7);
+  }
+
+  s += heroCar(carX, carY, AMBER, false, 0.9, 1);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH */
+function scene3(u) {
+  var s = '';
+  // Camera pulls up to top-down perspective
+  var scale = lerp(1.0, 0.75, smooth(u * 0.4));
+  var liftY = lerp(0, 280, smooth(u * 0.4));
+  s += '<g ' + camera(scale, 0, liftY) + '>';
+  s += guideTracks(0.25);
+  s += line(LX, TOP, LX, BOT, WHITE, 7, 0.85);
+  s += line(RX, TOP, RX, BOT, WHITE, 7, 0.85);
+  s += laneDashes(LX, u * 2.0, WHITE, 0.2);
+
+  // Swarm of identical white cars flooding the side street (LX)
+  var swarmDensity = smooth(ramp(u, 0.1, 0.8));
+  var totalCars = Math.floor(lerp(2, 24, swarmDensity));
+  
+  for (var i = 0; i < totalCars; i++) {
+    var carPos = (u * 1.8 + i * 0.08) % 1;
+    var cy = lerp(BOT + 100, TOP - 100, carPos);
+    var jitter = Math.sin(i * 99) * 12;
+    s += dot(LX + jitter, cy, 14, WHITE, 0.9);
+    s += '<rect x="' + (LX + jitter - 18) + '" y="' + (cy - 10) + '" width="36" height="20" rx="4" fill="none" stroke="' + WHITE + '" stroke-width="3" opacity="0.8"/>';
+  }
+
+  // Hero car caught in the middle of the swarm
+  s += heroCar(LX, CARY, AMBER, true, 0, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(0.75, 0, 280) + '>';
+  s += guideTracks(0.25);
+  s += line(LX, TOP, LX, BOT, WHITE, 7, 0.7);
+  s += line(RX, TOP, RX, BOT, WHITE, 7, 0.7);
+
+  // Central server icon broadcasting pulses
+  var srvX = CX, srvY = CY - 100;
+  s += rrect(srvX, srvY, 90, 90, 16, BLUE, 0.3);
+  s += rrectStroke(srvX, srvY, 90, 90, 16, BLUE, 4, 0.9);
+  s += dot(srvX, srvY, 18, WHITE, 0.95);
+
+  // Pulsing rings expanding outward across the grid
+  var ringCount = 4;
+  for (var i = 0; i < ringCount; i++) {
+    var rp = (u * 1.5 + i * 0.25) % 1;
+    var rRad = rp * 600;
+    var rOp = (1 - rp) * 0.8;
+    s += ring(srvX, srvY, rRad, BLUE, 6, rOp);
+  }
+
+  // Data rays shooting toward surrounding cars
+  for (var j = 0; j < 12; j++) {
+    var angle = (j / 12) * Math.PI * 2;
+    var rayLen = (u * 400 + rnd(j) * 200) % 500;
+    var rx2 = srvX + Math.cos(angle) * rayLen;
+    var ry2 = srvY + Math.sin(angle) * rayLen;
+    s += line(srvX, srvY, rx2, ry2, BLUE, 3, 0.6);
+    s += dot(rx2, ry2, 6, WHITE, 0.8);
+  }
+
+  s += heroCar(LX, CARY, AMBER, true, 0, 1);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE */
+function scene5(u) {
+  var s = '';
+  var shake = Math.sin(u * 55) * 5 * ramp(u, 0.1, 0.9);
+  s += '<g ' + camera(0.85, shake, 150) + '>';
+  
+  // Side street turns coral red / solid gridlock block
+  s += rrect(LX, (TOP + BOT) / 2, 120, BOT - TOP, 50, CORAL, 0.45);
+  s += line(LX, TOP, LX, BOT, CORAL, 12, 0.9);
+
+  // Locked solid cars jammed together in coral
+  var jamProgress = smooth(ramp(u, 0.0, 0.5));
+  var numCars = 18;
+  for (var i = 0; i < numCars; i++) {
+    var targetY = TOP + 120 + i * 90;
+    var startY = BOT + 200 + i * 40;
+    var curY = lerp(startY, targetY, jamProgress);
+    
+    s += '<rect x="' + (LX - 45) + '" y="' + (curY - 32) + '" width="90" height="64" rx="10" fill="' + CORAL + '" opacity="0.85"/>';
+    s += dot(LX - 25, curY + 36, 8, WHITE, 0.9);
+    s += dot(LX + 25, curY + 36, 8, WHITE, 0.9);
+  }
+
+  // Hero car locked tight & extremely frustrated in gridlock
+  s += heroCar(LX, CARY, AMBER, true, 0, 1);
+  // Frustration speed lines around head
+  s += line(LX - 35, CARY - 75, LX - 50, CARY - 90, WHITE, 4, 0.8);
+  s += line(LX + 35, CARY - 75, LX + 50, CARY - 90, WHITE, 4, 0.8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  // Camera zooms back out smoothly to full city overview
+  var scale = lerp(0.85, 1.0, smooth(u * 0.7));
+  var liftY = lerp(150, 0, smooth(u * 0.7));
+  s += '<g ' + camera(scale, 0, liftY) + '>';
+  
+  s += guideTracks(0.2);
+  s += line(LX, TOP, LX, BOT, WHITE, 7, 0.85);
+  s += line(RX, TOP, RX, BOT, WHITE, 7, 0.85);
+  s += laneDashes(LX, u * 1.2, WHITE, 0.2);
+  s += laneDashes(RX, u * 1.2, WHITE, 0.2);
+
+  // City grid humming with shifting blue algorithm lines overlay
+  var netOp = smooth(ramp(u, 0.2, 0.8));
+  if (netOp > 0.01) {
+    s += '<path d="M ' + LX + ' ' + TOP + ' L ' + RX + ' ' + BOT + ' M ' + RX + ' ' + TOP + ' L ' + LX + ' ' + BOT + '" stroke="' + BLUE + '" stroke-width="4" opacity="' + (0.3 * netOp) + '"/>';
+    s += ring(CX, CY, 550, BLUE, 3, 0.25 * netOp);
+    s += ring(CX, CY, 300, BLUE, 3, 0.35 * netOp);
+  }
+
+  // Background traffic flowing normally again
+  for (var i = 0; i < 6; i++) {
+    var yr = BOT - 100 - i * 280 - u * 120;
+    while (yr < TOP) yr += (BOT - TOP);
+    s += dot(RX, yr, 15, DIM, 0.8);
+  }
+
+  // Hero car back in calm posture, holding phone with transparent blue algorithm graphic overlay
+  var phoneGlow = 0.8 + 0.2 * Math.sin(u * Math.PI * 4);
+  s += heroCar(LX, CARY, AMBER, false, phoneGlow, 1);
+  
+  // Transparent blue algorithm graphic radiating from phone
+  s += ring(LX, CARY - 20, 80 * smooth(ramp(u, 0.3, 0.9)), BLUE, 3, 0.6 * (1 - u * 0.5));
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

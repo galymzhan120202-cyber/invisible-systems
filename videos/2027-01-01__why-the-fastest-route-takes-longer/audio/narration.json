@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You are late, staring at a little blue line on your phone screen, desperate to find the fastest way across town right now.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "Your navigation app flashes a brilliant detour, promising an empty back street that beats the heavy highway crawl completely.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You turn onto the quiet side street expecting open road, but instead you find hundreds of other identical cars doing the exact same thing.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "The app calculates open space in real time, broadcasting that empty shortcut outward to thousands of drivers at the exact same moment.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "Because the narrow residential lane was never built to hold that much sudden volume, it instantly clogs into a massive gridlock.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Tomorrow you will see the glowing detour again, but now you know the hidden trap before you turn the steering wheel.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

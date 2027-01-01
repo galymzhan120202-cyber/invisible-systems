@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why the Last Slice of Pizza Sits Untouched</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#4C86F0";
+var AMBER = "#F2A93B";
+var CORAL = "#FF5B5B";
+
+var DUR = 60;
+window.__duration = DUR;
+
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* HERO ELEMENT: Pizza Box (square) + Pizza Slice (triangle) */
+function pizzaBoxAndSlice(bx, by, size, sliceCol, boxCol, sliceScale, op) {
+  op = (op == null ? 1 : op);
+  sliceScale = (sliceScale == null ? 1 : sliceScale);
+  var g = '<g opacity="' + op + '">';
+  // Open square pizza box
+  g += rrectStroke(bx, by, size, size, 24, boxCol, 10);
+  // Box lid flipped open top
+  g += pathTag("M " + (bx - size/2) + " " + (by - size/2) + " L " + bx + " " + (by - size/2 - 140) + " L " + (bx + size/2) + " " + (by - size/2), boxCol, 8);
+  
+  // Pizza slice inside
+  var sH = 260 * sliceScale;
+  var sW = 200 * sliceScale;
+  var d = "M " + bx + " " + (by - sH/2) + " L " + (bx + sW/2) + " " + (by + sH/2) + " L " + (bx - sW/2) + " " + (by + sH/2) + " Z";
+  g += '<path d="' + d + '" fill="' + sliceCol + '" fill-opacity="0.25" stroke="' + sliceCol + '" stroke-width="10"/>';
+  // Pepperoni dots on slice
+  g += dot(bx, by + sH * 0.1, 16 * sliceScale, sliceCol, 0.9);
+  g += dot(bx - sW * 0.15, by + sH * 0.25, 12 * sliceScale, sliceCol, 0.9);
+  g += dot(bx + sW * 0.15, by + sH * 0.25, 12 * sliceScale, sliceCol, 0.9);
+  g += '</g>';
+  return g;
+}
+
+/* Stick figure: tall, spanning roughly 350px vertically */
+function stickFigure(x, y, col, pose, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  var headY = y - 240;
+  var torsoEndY = y - 60;
+  
+  // Head
+  g += ring(x, headY, 36, col, 9);
+  // Torso
+  g += line(x, headY + 36, x, torsoEndY, col, 9);
+  
+  if (pose === 'reach') {
+    // Arms reaching right
+    g += line(x, headY + 90, x + 160, headY + 60, col, 9);
+    g += line(x + 160, headY + 60, x + 210, headY + 80, col, 9); // hand
+    // Legs
+    g += line(x, torsoEndY, x - 50, y, col, 9);
+    g += line(x, torsoEndY, x + 50, y, col, 9);
+  } else if (pose === 'defend') {
+    // Arms pulled back in hesitation
+    g += line(x, headY + 90, x + 70, headY + 110, col, 9);
+    g += line(x, headY + 90, x - 70, headY + 70, col, 9);
+    g += line(x, torsoEndY, x - 60, y, col, 9);
+    g += line(x, torsoEndY, x + 60, y, col, 9);
+  } else if (pose === 'smile') {
+    // Arms up holding box or cheering
+    g += line(x, headY + 90, x - 90, headY + 20, col, 9);
+    g += line(x, headY + 90, x + 90, headY + 20, col, 9);
+    g += line(x, torsoEndY, x - 40, y, col, 9);
+    g += line(x, torsoEndY, x + 40, y, col, 9);
+    // Smile arc on head
+    g += pathTag("M " + (x - 14) + " " + (headY + 10) + " Q " + x + " " + (headY + 26) + " " + (x + 14) + " " + (headY + 10), col, 6);
+  } else {
+    // Standing neutral
+    g += line(x, headY + 90, x - 80, headY + 130, col, 9);
+    g += line(x, headY + 90, x + 80, headY + 130, col, 9);
+    g += line(x, torsoEndY, x - 50, y, col, 9);
+    g += line(x, torsoEndY, x + 50, y, col, 9);
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES (0 to 10s per scene, filling y=200 to 1700)
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.12, smooth(u));
+  var driftY = lerp(0, -60, smooth(u));
+  s += '<g ' + camera(scale, 0, driftY) + '>';
+  
+  // Table surface spanning across
+  s += line(100, 1350, 980, 1350, WHITE, 8, 0.8);
+  s += line(160, 1420, 920, 1420, DIM, 4, 0.4);
+
+  // Hero pizza box & slice at table center
+  var glowPulse = 0.4 + 0.3 * Math.sin(u * Math.PI * 4);
+  s += ring(CX, 1050, 220, AMBER, 4, glowPulse);
+  s += pizzaBoxAndSlice(CX, 1050, 420, AMBER, WHITE, 1, 1);
+
+  // Hero main stick figure staring down from bottom
+  s += stickFigure(CX, 1650, WHITE, 'reach', 1);
+  
+  // Ambient focus lines converging from top y=200 down to box
+  for (var i = 0; i < 5; i++) {
+    var lx = 200 + i * 170;
+    s += line(lx, 220, CX, 840, WHITE, 2, 0.15);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO */
+function scene2(u) {
+  var s = '';
+  var shake = Math.sin(u * 50) * (u > 0.2 && u < 0.6 ? 4 : 0);
+  s += '<g ' + camera(1.05, shake, -30) + '>';
+
+  // Table
+  s += line(100, 1350, 980, 1350, WHITE, 8, 0.8);
+
+  // Box outline flashing coral red as hesitation hits
+  var boxCol = (u > 0.3 && (Math.floor(u * 12) % 2 === 0)) ? CORAL : WHITE;
+  s += pizzaBoxAndSlice(CX, 1050, 420, AMBER, boxCol, 1, 1);
+
+  // Main figure reaching / retracting
+  var reachProg = Math.sin(u * Math.PI * 2);
+  var figPose = u > 0.4 ? 'defend' : 'reach';
+  s += stickFigure(CX + (u > 0.4 ? -40 : 0), 1650, WHITE, figPose, 1);
+
+  // Two other figures appearing across table (left and right observers)
+  var observerAlpha = smooth(ramp(u, 0.15, 0.4));
+  s += stickFigure(220, 1380, DIM, 'stand', observerAlpha);
+  s += stickFigure(860, 1380, DIM, 'stand', observerAlpha);
+
+  // Gaze lines crossing between figures and box
+  if (observerAlpha > 0.1) {
+    s += line(260, 1220, CX - 150, 1050, CORAL, 3, observerAlpha * 0.5);
+    s += line(820, 1220, CX + 150, 1050, CORAL, 3, observerAlpha * 0.5);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH (Naive) */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Table & Box
+  s += line(100, 1350, 980, 1350, WHITE, 8, 0.8);
+  s += pizzaBoxAndSlice(CX, 1050, 420, AMBER, WHITE, 1, 0.9);
+
+  // Observers present
+  s += stickFigure(220, 1380, DIM, 'stand', 0.9);
+  s += stickFigure(860, 1380, DIM, 'stand', 0.9);
+
+  // Main figure in defensive posture
+  s += stickFigure(CX - 40, 1650, WHITE, 'defend', 1);
+
+  // Floating question mark turning coral red with anxiety vectors
+  var qY = 550 + Math.sin(u * Math.PI * 3) * 20;
+  s += ring(CX, qY, 80, CORAL, 8, 0.9);
+  s += pathTag("M " + (CX - 25) + " " + (qY - 30) + " Q " + CX + " " + (qY - 70) + " " + (CX + 25) + " " + (qY - 30) + " Q " + (CX + 25) + " " + qY + " " + CX + " " + (qY + 20), CORAL, 10, 0.9);
+  s += dot(CX, qY + 50, 10, CORAL, 0.9);
+
+  // Balanced invisible social weight beams above box spanning y=200 to y=800
+  s += line(CX - 300, 400, CX + 300, 400, BLUE, 6, 0.7);
+  s += line(CX, 400, CX, 500, BLUE, 6, 0.7);
+  // Weight pans tilting
+  var tilt = Math.sin(u * Math.PI * 4) * 25;
+  s += line(CX - 300, 400, CX - 300 + tilt, 650, BLUE, 4, 0.6);
+  s += line(CX + 300, 400, CX + 300 - tilt, 650, BLUE, 4, 0.6);
+  s += dot(CX - 300 + tilt, 650, 24, CORAL, 0.8);
+  s += dot(CX + 300 - tilt, 650, 24, AMBER, 0.8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND (System) */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Signal blue grid overhead spanning y=180 to y=1500
+  for (var y = 200; y <= 1400; y += 200) {
+    s += line(120, y, 960, y, BLUE, 3, 0.25);
+  }
+  for (var x = 120; x <= 960; x += 160) {
+    s += line(x, 200, x, 1400, BLUE, 3, 0.25);
+  }
+
+  // Pulsing grid rings outward from box center
+  var pulseR = (u * 400) % 600;
+  var pulseOp = Math.max(0, 1 - (pulseR / 600));
+  s += ring(CX, 950, pulseR, BLUE, 6, pulseOp * 0.8);
+
+  // Table and box
+  s += line(100, 1350, 980, 1350, WHITE, 8, 0.8);
+  s += pizzaBoxAndSlice(CX, 1050, 380, AMBER, WHITE, 0.9, 0.9);
+
+  // Three figures connected in a stalemate loop by dotted lines
+  s += stickFigure(220, 1380, WHITE, 'stand', 1);
+  s += stickFigure(860, 1380, WHITE, 'stand', 1);
+  s += stickFigure(CX, 1650, WHITE, 'defend', 1);
+
+  // Triangle loop connecting all three figures & box
+  var loopDash = (u * 100) % 40;
+  var pathLoop = "M 220 1280 L 540 850 L 860 1280 Z";
+  s += '<path d="' + pathLoop + '" fill="none" stroke="' + BLUE + '" stroke-width="8" stroke-dasharray="20,15" stroke-dashoffset="' + (-u * 100) + '" opacity="0.85"/>';
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE (Cost) */
+function scene5(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.05, smooth(u));
+  s += '<g ' + camera(scale, 0, 30) + '>';
+
+  // Background grid fading out
+  for (var y = 200; y <= 1400; y += 200) {
+    s += line(120, y, 960, y, BLUE, 2, 0.1);
+  }
+
+  // Pizza box with pizza slice shrinking / trapped behind barrier wall
+  s += line(100, 1350, 980, 1350, WHITE, 8, 0.8);
+  
+  var shrink = lerp(1, 0.4, smooth(ramp(u, 0.1, 0.6)));
+  s += pizzaBoxAndSlice(CX, 1050, 380, AMBER, WHITE, shrink, 0.7);
+
+  // Barrier wall sliding down from top (y=180 to y=1200)
+  var wallY = lerp(-200, 850, smooth(ramp(u, 0.0, 0.4)));
+  s += rrect(CX, wallY, 700, 240, 24, CORAL, 0.95);
+  // Warning icon on barrier wall (Coral red X / exclamation)
+  s += ring(CX, wallY, 60, WHITE, 8, 0.9);
+  s += line(CX - 30, wallY - 30, CX + 30, wallY + 30, WHITE, 8, 0.9);
+  s += line(CX + 30, wallY - 30, CX - 30, wallY + 30, WHITE, 8, 0.9);
+
+  // Figures looking disappointed / blocked at bottom y=1650
+  s += stickFigure(220, 1650, DIM, 'stand', 0.8);
+  s += stickFigure(860, 1650, DIM, 'stand', 0.8);
+  s += stickFigure(CX, 1650, WHITE, 'defend', 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(1.05, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, 0);
+
+  // Signal blue halo lighting up final frame
+  var haloOp = smooth(ramp(u, 0.3, 0.8));
+  if (haloOp > 0) {
+    s += ring(CX, 1050, 380, BLUE, 12, haloOp * 0.6);
+    s += ring(CX, 1050, 480, BLUE, 6, haloOp * 0.3);
+  }
+
+  // Table
+  s += line(100, 1350, 980, 1350, WHITE, 8, 0.8);
+
+  // Box closing / pizza slice being confidently lifted out
+  var liftY = 1050 - smooth(ramp(u, 0.2, 0.7)) * 300;
+  var boxOpen = u < 0.3 ? 420 : 380;
+  s += pizzaBoxAndSlice(CX, 1050, boxOpen, WHITE, WHITE, 0.9, 0.8);
+
+  // Lifted slice glowing amber in the air
+  if (u > 0.2) {
+    var sAlpha = smooth(ramp(u, 0.2, 0.5));
+    s += '<path d="M ' + CX + ' ' + (liftY - 100) + ' L ' + (CX + 80) + ' ' + (liftY + 60) + ' L ' + (CX - 80) + ' ' + (liftY + 60) + ' Z" fill="' + AMBER + '" fill-opacity="0.85" stroke="' + AMBER + '" stroke-width="8" opacity="' + sAlpha + '"/>';
+  }
+
+  // Main figure smiling and lifting slice
+  s += stickFigure(CX, 1650, WHITE, 'smile', 1);
+
+  // Observers clapping / nodding support
+  s += stickFigure(220, 1380, WHITE, 'smile', 0.9);
+  s += stickFigure(860, 1380, WHITE, 'smile', 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

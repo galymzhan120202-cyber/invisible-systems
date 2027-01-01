@@ -1,0 +1,15 @@
+{
+  "id": "why-supermarkets-group-items",
+  "slug": "2027-01-01__why-supermarkets-group-items",
+  "title_working": "Why Supermarkets Group Items Together",
+  "system": "planogramming and psychological product placement",
+  "cluster": "platforms-and-layout",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2027-01-01T14:54:50+00:00",
+  "produced_at": "2027-01-01T14:56:30+00:00",
+  "verify": "PASS",
+  "takeaway": "Supermarket aisles are not arranged for your convenience, but to maximize your exposure to high-margin impulse items.",
+  "animation_source": "llm"
+}

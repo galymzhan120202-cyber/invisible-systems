@@ -1,0 +1,15 @@
+{
+  "id": "why-the-fastest-route-takes-longer",
+  "slug": "2027-01-01__why-the-fastest-route-takes-longer",
+  "title_working": "Why the Fastest Route Sometimes Takes Longer",
+  "system": "predictive routing algorithms vs. real-time traffic fluctuations",
+  "cluster": "traffic-and-crowds",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2027-01-01T14:52:57+00:00",
+  "produced_at": "2027-01-01T14:54:47+00:00",
+  "verify": "PASS",
+  "takeaway": "When everyone uses the same shortcut, the shortcut instantly stops being short.",
+  "animation_source": "llm"
+}
