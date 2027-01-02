@@ -1,0 +1,15 @@
+{
+  "id": "why-restaurants-assign-tables",
+  "slug": "2027-01-02__why-restaurants-assign-tables",
+  "title_working": "Why Restaurants Assign Tables",
+  "system": "host/hostess queue management and table turnover optimization",
+  "cluster": "queues-and-waiting",
+  "ratio": "9:16",
+  "theme": "dark",
+  "status": "produced",
+  "created_at": "2027-01-02T13:31:02+00:00",
+  "produced_at": "2027-01-02T13:32:42+00:00",
+  "verify": "PASS",
+  "takeaway": "Empty tables in a restaurant are left open on purpose to prevent kitchen gridlock and balance future seating waves.",
+  "animation_source": "llm"
+}

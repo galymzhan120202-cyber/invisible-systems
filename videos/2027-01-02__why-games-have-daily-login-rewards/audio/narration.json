@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You just open your phone for a quick minute, wanting a tiny spark of simple entertainment before your busy day begins.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "Instead of playing right away, a glowing calendar pops up demanding your attention and offering a shiny free prize.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You think it is just a nice little bonus for being a loyal player, but your brain starts tracking the unbroken chain.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "The underlying system is an intermittent reinforcement loop designed to build permanent behavioral loops through habituated triggers.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "The hidden cost is psychological loss aversion, where missing a single day feels like losing progress you actually earned.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Tomorrow you will open the app again, not because you want to play, but because the chain forces your hand.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

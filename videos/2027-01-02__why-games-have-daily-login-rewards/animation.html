@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Games Give Daily Login Rewards</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#4C86F0";  // habit loop structure
+var AMBER = "#F2A93B";  // player desire / daily prize
+var CORAL = "#FF5B5B";  // broken chain / loss aversion
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+
+/* Stick-figure holding phone hero element */
+function stickFigureWithPhone(x, y, phoneScale, phoneGlow, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  // Head & body
+  g += dot(x, y - 220, 36, WHITE);
+  g += line(x, y - 184, x, y - 30, WHITE, 10);
+  // Legs
+  g += line(x, y - 30, x - 55, y + 90, WHITE, 10);
+  g += line(x, y - 30, x + 55, y + 90, WHITE, 10);
+  // Arms holding phone in front
+  g += line(x, y - 130, x - 70, y - 80, WHITE, 9);
+  g += line(x, y - 130, x - 20, y - 80, WHITE, 9);
+  
+  // Glowing Phone
+  var pw = 140 * phoneScale, ph = 240 * phoneScale;
+  var px = x - 45, py = y - 85;
+  g += '<rect x="' + (px - pw/2) + '" y="' + (py - ph/2) + '" width="' + pw + '" height="' + ph + '" rx="24" fill="#000000" stroke="' + AMBER + '" stroke-width="8"/>';
+  if (phoneGlow > 0) {
+    g += '<rect x="' + (px - pw/2 + 12) + '" y="' + (py - ph/2 + 12) + '" width="' + (pw - 24) + '" height="' + (ph - 24) + '" rx="16" fill="' + AMBER + '" opacity="' + phoneGlow + '"/>';
+    g += dot(px, py, 26, WHITE, phoneGlow * 0.9);
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.12, smooth(u * 0.9));
+  s += '<g ' + camera(scale, 0, -40) + '>';
+  // Ambient background floating particles (spark of simple entertainment)
+  for (var i = 0; i < 8; i++) {
+    var px = CX + (rnd(i) - 0.5) * 700;
+    var py = TOP + 200 + rnd(i + 10) * 1200 - (u * 120) % 600;
+    s += dot(px, py, 4 + rnd(i + 20) * 4, AMBER, 0.3 + 0.3 * Math.sin(u * 10 + i));
+  }
+  var phoneGlow = 0.5 + 0.3 * Math.sin(u * Math.PI * 4);
+  s += stickFigureWithPhone(CX, 1050, 1.0, phoneGlow, 1);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20): GO — Phone screen expands to fill frame, revealing 7-day grid */
+function scene2(u) {
+  var s = '';
+  var expand = smooth(ramp(u, 0.05, 0.45));
+  var scale = lerp(1.0, 2.4, expand);
+  s += '<g ' + camera(scale, 0, lerp(0, -150, expand)) + '>';
+  
+  // Background container panel
+  s += rrect(CX, CY, 820, 1200, 48, "#11141C", 0.95);
+  s += rrectStroke(CX, CY, 820, 1200, 48, BLUE, 6, 0.8);
+
+  // Calendar Header
+  s += rrect(CX, CY - 460, 720, 110, 24, BLUE, 0.25);
+  s += rrectStroke(CX, CY - 460, 720, 110, 24, BLUE, 4, 0.9);
+  s += dot(CX, CY - 460, 18, AMBER, 0.95);
+
+  // 7-Day Reward Grid Boxes
+  var rows = 2, cols = 4;
+  var startX = CX - 260, startY = CY - 240;
+  var boxW = 210, boxH = 260, gapX = 35, gapY = 35;
+  
+  var boxCount = 7;
+  for (var i = 0; i < boxCount; i++) {
+    var r = Math.floor(i / cols);
+    var c = i % cols;
+    var bx = startX + c * (boxW + gapX);
+    var by = startY + r * (boxH + gapY);
+
+    var revealTime = 0.2 + i * 0.08;
+    var lit = u >= revealTime;
+    var litProgress = lit ? smooth(ramp(u, revealTime, revealTime + 0.12)) : 0;
+
+    var boxCol = lit ? BLUE : DIM;
+    var bgCol = lit ? "#1c2b4a" : "#161922";
+    
+    s += rrect(bx + boxW/2, by + boxH/2, boxW, boxH, 20, bgCol, 0.9);
+    s += rrectStroke(bx + boxW/2, by + boxH/2, boxW, boxH, 20, boxCol, lit ? 4 : 2, lit ? 0.9 : 0.4);
+
+    if (lit) {
+      // Day icon / reward prize inside box
+      var prizeSize = 32 * litProgress;
+      s += ring(bx + boxW/2, by + boxH/2 - 20, prizeSize, AMBER, 6, litProgress);
+      s += dot(bx + boxW/2, by + boxH/2 - 20, prizeSize * 0.4, AMBER, litProgress);
+    }
+  }
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30): SEARCH — Coral red counter highlights missed days as a threat */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(2.4, 0, -150) + '>';
+  s += rrect(CX, CY, 820, 1200, 48, "#11141C", 0.95);
+  s += rrectStroke(CX, CY, 820, 1200, 48, BLUE, 6, 0.8);
+
+  var rows = 2, cols = 4;
+  var startX = CX - 260, startY = CY - 240;
+  var boxW = 210, boxH = 260, gapX = 35, gapY = 35;
+
+  for (var i = 0; i < 7; i++) {
+    var r = Math.floor(i / cols);
+    var c = i % cols;
+    var bx = startX + c * (boxW + gapX);
+    var by = startY + r * (boxH + gapY);
+
+    s += rrect(bx + boxW/2, by + boxH/2, boxW, boxH, 20, "#1c2b4a", 0.9);
+    s += rrectStroke(bx + boxW/2, by + boxH/2, boxW, boxH, 20, BLUE, 4, 0.9);
+    s += ring(bx + boxW/2, by + boxH/2 - 20, 32, AMBER, 6, 1);
+    s += dot(bx + boxW/2, by + boxH/2 - 20, 13, AMBER, 1);
+  }
+
+  // Threat Scanner / Coral Red Counter overlay sweep
+  var scanP = smooth(ramp(u, 0.15, 0.85));
+  var highlightIdx = Math.min(6, Math.floor(scanP * 7));
+  
+  var hr = Math.floor(highlightIdx / cols);
+  var hc = highlightIdx % cols;
+  var hx = startX + hc * (boxW + gapX);
+  var hy = startY + hr * (boxH + gapY);
+
+  s += rrectStroke(hx + boxW/2, hy + boxH/2, boxW + 16, boxH + 16, 26, CORAL, 6, 0.9);
+  
+  // Warning pulse badge
+  var warnPulse = Math.sin(u * Math.PI * 8) * 0.3 + 0.7;
+  s += rrect(CX, CY + 430, 680, 80, 20, CORAL, 0.2 + 0.1 * warnPulse);
+  s += rrectStroke(CX, CY + 430, 680, 80, 20, CORAL, 4, 0.9);
+  s += dot(CX - 280, CY + 430, 16, CORAL, warnPulse);
+  s += dot(CX + 280, CY + 430, 16, CORAL, warnPulse);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40): FIND — Signal blue gears lock behind the calendar grid */
+function scene4(u) {
+  var s = '';
+  var pullOut = smooth(ramp(u, 0.05, 0.45));
+  var scale = lerp(2.4, 1.0, pullOut);
+  s += '<g ' + camera(scale, 0, lerp(-150, 0, pullOut)) + '>';
+
+  // Mechanical gears locking behind grid
+  var gearRot = u * 180;
+  // Left gear
+  s += ring(CX - 320, CY - 80, 220, BLUE, 24, 0.4);
+  for (var g = 0; g < 8; g++) {
+    var ang = (g / 8) * Math.PI * 2 + (gearRot * Math.PI / 180);
+    var gx = CX - 320 + Math.cos(ang) * 220;
+    var gy = (CY - 80) + Math.sin(ang) * 220;
+    s += dot(gx, gy, 20, BLUE, 0.5);
+  }
+  // Right gear (interlocking)
+  s += ring(CX + 320, CY + 80, 280, BLUE, 28, 0.4);
+  for (var h = 0; h < 10; h++) {
+    var ang2 = (h / 10) * Math.PI * 2 - (gearRot * Math.PI / 180);
+    var hx = CX + 320 + Math.cos(ang2) * 280;
+    var hy = (CY + 80) + Math.sin(ang2) * 280;
+    s += dot(hx, hy, 22, BLUE, 0.5);
+  }
+
+  // Connecting linkage arms
+  s += pathTag("M " + (CX - 320) + " " + (CY - 80) + " L " + CX + " " + CY + " L " + (CX + 320) + " " + (CY + 80), BLUE, 12, 0.6);
+
+  // Calendar Grid overlay in front
+  s += rrect(CX, CY, 780, 1050, 48, "#11141C", 0.95);
+  s += rrectStroke(CX, CY, 780, 1050, 48, BLUE, 6, 0.9);
+
+  var rows = 2, cols = 4;
+  var startX = CX - 240, startY = CY - 220;
+  var boxW = 190, boxH = 240, gapX = 30, gapY = 30;
+
+  for (var i = 0; i < 7; i++) {
+    var r = Math.floor(i / cols);
+    var c = i % cols;
+    var bx = startX + c * (boxW + gapX);
+    var by = startY + r * (boxH + gapY);
+
+    s += rrect(bx + boxW/2, by + boxH/2, boxW, boxH, 18, "#1c2b4a", 0.95);
+    s += rrectStroke(bx + boxW/2, by + boxH/2, boxW, boxH, 18, BLUE, 4, 0.9);
+    s += ring(bx + boxW/2, by + boxH/2 - 15, 28, AMBER, 6, 0.9);
+    s += dot(bx + boxW/2, by + boxH/2 - 15, 11, AMBER, 0.9);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50): TAKE — One box flashes coral red with heavy thud (loss aversion) */
+function scene5(u) {
+  var s = '';
+  var jolt = smooth(pulse(u, 0.25, 0.2)) * 18;
+  s += '<g ' + camera(1.0, 0, jolt) + '>';
+
+  s += rrect(CX, CY, 780, 1050, 48, "#11141C", 0.95);
+  s += rrectStroke(CX, CY, 780, 1050, 48, BLUE, 6, 0.9);
+
+  var rows = 2, cols = 4;
+  var startX = CX - 240, startY = CY - 220;
+  var boxW = 190, boxH = 240, gapX = 30, gapY = 30;
+
+  for (var i = 0; i < 7; i++) {
+    var r = Math.floor(i / cols);
+    var c = i % cols;
+    var bx = startX + c * (boxW + gapX);
+    var by = startY + r * (boxH + gapY);
+
+    var isBroken = (i === 3); // 4th box breaks
+    var col = isBroken ? CORAL : BLUE;
+    var bgCol = isBroken ? "#3a1c1c" : "#1c2b4a";
+
+    s += rrect(bx + boxW/2, by + boxH/2, boxW, boxH, 18, bgCol, 0.95);
+    s += rrectStroke(bx + boxW/2, by + boxH/2, boxW, boxH, 18, col, isBroken ? 6 : 4, 0.9);
+
+    if (isBroken) {
+      // Big X crack over broken reward box
+      var bw2 = boxW * 0.4;
+      s += line(bx + boxW/2 - bw2, by + boxH/2 - bw2, bx + boxW/2 + bw2, by + boxH/2 + bw2, CORAL, 8, 0.95);
+      s += line(bx + boxW/2 - bw2, by + boxH/2 + bw2, bx + boxW/2 + bw2, by + boxH/2 - bw2, CORAL, 8, 0.95);
+    } else {
+      s += ring(bx + boxW/2, by + boxH/2 - 15, 28, AMBER, 6, 0.9);
+      s += dot(bx + boxW/2, by + boxH/2 - 15, 11, AMBER, 0.9);
+    }
+  }
+
+  // Warning banner at bottom
+  s += rrect(CX, CY + 430, 680, 80, 20, CORAL, 0.3);
+  s += rrectStroke(CX, CY + 430, 680, 80, 20, CORAL, 4, 0.9);
+  s += dot(CX, CY + 430, 16, CORAL, 0.95);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60): RETURN + CHANGE — Pull back to stick-figure tethered by unbreakable amber line */
+function scene6(u) {
+  var s = '';
+  var pullBack = smooth(ramp(u, 0.1, 0.7));
+  var scale = lerp(1.0, 0.65, pullBack);
+  var panY = lerp(0, 320, pullBack);
+  
+  s += '<g ' + camera(scale, 0, panY) + '>';
+
+  // Calendar floating in upper background
+  s += rrect(CX, CY - 350, 780, 900, 48, "#11141C", 0.95);
+  s += rrectStroke(CX, CY - 350, 780, 900, 48, BLUE, 6, 0.9);
+
+  var rows = 2, cols = 4;
+  var startX = CX - 240, startY = (CY - 350) - 180;
+  var boxW = 190, boxH = 210, gapX = 30, gapY = 30;
+
+  for (var i = 0; i < 7; i++) {
+    var r = Math.floor(i / cols);
+    var c = i % cols;
+    var bx = startX + c * (boxW + gapX);
+    var by = startY + r * (boxH + gapY);
+    s += rrect(bx + boxW/2, by + boxH/2, boxW, boxH, 16, "#1c2b4a", 0.9);
+    s += rrectStroke(bx + boxW/2, by + boxH/2, boxW, boxH, 16, BLUE, 3, 0.8);
+    s += dot(bx + boxW/2, by + boxH/2, 14, AMBER, 0.9);
+  }
+
+  // Unbreakable Amber Tether Line linking calendar to stick figure below
+  var figureY = 1450;
+  s += pathTag("M " + CX + " " + (CY - 350 + 450) + " Q " + (CX - 120) + " " + (figureY - 400) + " " + CX + " " + (figureY - 220), AMBER, 8, 0.85);
+
+  // Stick figure standing looking back up at the calendar
+  s += stickFigureWithPhone(CX, figureY, 0.8, 0.9, 1);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

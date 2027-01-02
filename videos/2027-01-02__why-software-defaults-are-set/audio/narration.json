@@ -1,0 +1,38 @@
+[
+  {
+    "id": "scene-01",
+    "text": "You open a brand new app, stare at a wall of endless configuration toggles, and just want to get started right now.",
+    "rate": "+5%",
+    "start": 0.3
+  },
+  {
+    "id": "scene-02",
+    "text": "So you accept the pre-selected checkboxes and dive straight into the workspace without a second thought.",
+    "rate": "+5%",
+    "start": 10.3
+  },
+  {
+    "id": "scene-03",
+    "text": "You assume engineers picked these options because they are objectively the best technical choices for everyone.",
+    "rate": "+5%",
+    "start": 20.3
+  },
+  {
+    "id": "scene-04",
+    "text": "In reality, defaults are architectural gravity; most users never change them, making the initial setting the final destination.",
+    "rate": "+5%",
+    "start": 30.3
+  },
+  {
+    "id": "scene-05",
+    "text": "The hidden cost is quiet compliance, letting quiet design choices steer millions of decisions without explicit debate.",
+    "rate": "+5%",
+    "start": 40.3
+  },
+  {
+    "id": "scene-06",
+    "text": "Next time a toggle is pre-checked for you, remember it is not a suggestion, it is a tracked path.",
+    "rate": "+5%",
+    "start": 50.3
+  }
+]

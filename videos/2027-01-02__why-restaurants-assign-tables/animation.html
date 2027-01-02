@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Restaurants Assign Tables</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #000; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#000000"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";              // muted grey
+var BLUE  = "#4C86F0";              // signal blue -> structured seating / kitchen network
+var AMBER = "#F2A93B";              // warm amber  -> user desire / open window booth
+var CORAL = "#FF5B5B";              // coral red   -> stress gridlock / bottleneck
+
+var DUR = 60;
+window.__duration = DUR;
+
+/* ---------- math helpers ---------- */
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+function pulse(x, c, w) { var d = Math.abs(x - c) / w; return d >= 1 ? 0 : (1 - d); }
+
+/* ---------- shape builders ---------- */
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function chevron(x, y, size, col, op) {
+  var d = "M " + (x - size) + " " + (y + size * 0.55) + " L " + x + " " + (y - size * 0.55) + " L " + (x + size) + " " + (y + size * 0.55);
+  return pathTag(d, col, 10, op);
+}
+function stickFigure(x, y, col, scale, armsUp, op) {
+  scale = scale || 1;
+  op = op == null ? 1 : op;
+  var g = '<g opacity="' + op + '" transform="translate(' + x + ' ' + y + ') scale(' + scale + ')">';
+  g += dot(0, -110, 22, col); // head
+  g += line(0, -88, 0, -15, col, 9); // torso
+  if (armsUp) {
+    g += line(0, -70, -45, -100, col, 8);
+    g += line(0, -70, 45, -100, col, 8);
+  } else {
+    g += line(0, -70, -35, -35, col, 8);
+    g += line(0, -70, 35, -35, col, 8);
+  }
+  g += line(0, -15, -28, 45, col, 9);
+  g += line(0, -15, 28, 45, col, 9);
+  g += '</g>';
+  return g;
+}
+/* Hero element: Table outline morphs from glowing amber window booth to grid block */
+function heroTable(x, y, size, state, op) {
+  op = op == null ? 1 : op;
+  var col = AMBER;
+  var sw = 10;
+  var rad = 28;
+  if (state === 'grid') {
+    col = CORAL;
+    sw = 14;
+    rad = 12;
+  } else if (state === 'blue') {
+    col = BLUE;
+    sw = 8;
+    rad = 20;
+  }
+  var g = '<g opacity="' + op + '">';
+  g += rrectStroke(x, y, size, size, rad, col, sw);
+  // chairs around table
+  g += rrect(x, y - size / 2 - 20, 50, 20, 8, col, 0.8);
+  g += rrect(x, y + size / 2 + 20, 50, 20, 8, col, 0.8);
+  g += rrect(x - size / 2 - 20, y, 20, 50, 8, col, 0.8);
+  g += rrect(x + size / 2 + 20, y, 20, 50, 8, col, 0.8);
+  if (state === 'amber') {
+    g += ring(x, y, size * 0.4, AMBER, 4, 0.4 + 0.3 * Math.sin(Date.now() * 0.01));
+  }
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES — inner markup for #stage at local time u in [0,1]
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED */
+function scene1(u) {
+  var s = '';
+  var walkX = lerp(200, 420, smooth(u * 0.9));
+  var walkBob = Math.sin(u * Math.PI * 8) * 6;
+  
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  // Restaurant interior outline (walls & windows top band)
+  s += rrectStroke(CX, (TOP + BOT) / 2, 920, BOT - TOP - 100, 40, WHITE, 6, 0.35);
+  s += rrectStroke(CX, TOP + 120, 820, 220, 20, AMBER, 6, 0.5); // large window booth area
+  s += line(CX - 400, TOP + 230, CX + 400, TOP + 230, WHITE, 4, 0.2);
+
+  // Host podium on the left
+  s += rrect(280, 800, 110, 160, 14, DIM, 0.7);
+  s += line(280, 700, 280, 750, WHITE, 6); // clipboard
+
+  // Hero Window Booth (Amber)
+  s += heroTable(740, 520, 200, 'amber', 0.9);
+  
+  // Stick figure walking in
+  s += stickFigure(walkX, 1100 + walkBob, WHITE, 1.1, false, 1);
+  s += line(walkX + 15, 1030 + walkBob, walkX + 70, 980 + walkBob, AMBER, 7); // pointing at window booth
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO */
+function scene2(u) {
+  var s = '';
+  var panY = lerp(0, 350, smooth(ramp(u, 0.1, 0.8)));
+  
+  s += '<g ' + camera(1.0, 0, panY) + '>';
+  s += rrectStroke(CX, (TOP + BOT) / 2, 920, BOT - TOP - 100, 40, WHITE, 6, 0.35);
+  s += heroTable(740, 520, 200, 'amber', 0.9);
+
+  // Small corner table assigned (neutral white)
+  s += heroTable(320, 1250, 140, 'blue', 0.8);
+
+  // Path from host/centre to corner table
+  var progress = smooth(ramp(u, 0.2, 0.7));
+  var figX = lerp(420, 320, progress);
+  var figY = lerp(1100, 1200, progress);
+  s += pathTag("M 420 1100 Q 300 1150 320 1200", WHITE, 5, 0.5);
+
+  s += stickFigure(figX, figY, WHITE, 1.0, false, 1);
+  s += chevron(figX, figY - 140, 24, WHITE, 0.8);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.15, -150, 250) + '>'; // Zoomed in on stick figure at corner table
+  s += rrectStroke(CX, (TOP + BOT) / 2, 920, BOT - TOP - 100, 40, WHITE, 6, 0.25);
+  
+  // Empty window booth turns coral red to show perceived slight
+  s += heroTable(740, 520, 200, 'grid', 0.8);
+  s += heroTable(320, 1250, 140, 'blue', 0.9);
+
+  // Frustrated stick figure crossing arms at corner table
+  s += stickFigure(320, 1200, WHITE, 1.0, false, 1);
+  // crossed arms
+  s += line(300, 1145, 340, 1145, WHITE, 8);
+  s += line(300, 1155, 340, 1155, WHITE, 8);
+  // glare line
+  s += line(340, 1110, 420, 850, CORAL, 6, 0.8); // glaring at empty booth
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND */
+function scene4(u) {
+  var s = '';
+  s += '<g ' + camera(0.85, 0, 0) + '>'; // Top-down architectural pull back
+  s += rrectStroke(CX, (TOP + BOT) / 2, 920, BOT - TOP - 100, 40, WHITE, 6, 0.3);
+
+  // Kitchen block at the top
+  s += rrect(CX, 350, 500, 140, 20, BLUE, 0.6);
+  s += line(CX - 200, 350, CX + 200, 350, WHITE, 6);
+
+  // Multiple tables in layout connected by signal blue grid lines
+  var tableCoords = [
+    [300, 600], [540, 600], [780, 600],
+    [300, 950], [540, 950], [780, 950],
+    [300, 1300], [540, 1300], [780, 1300]
+  ];
+
+  for (var i = 0; i < tableCoords.length; i++) {
+    var tx = tableCoords[i][0], ty = tableCoords[i][1];
+    s += pathTag("M " + tx + " " + ty + " L " + CX + " 420", BLUE, 3, 0.5);
+    s += rrectStroke(tx, ty, 130, 130, 18, BLUE, 6);
+  }
+
+  // Pulsing wave circles representing arrival waves
+  var waveR = lerp(100, 800, smooth(u));
+  s += ring(CX, 350, waveR, BLUE, 3, clamp(1 - u, 0, 1));
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE */
+function scene5(u) {
+  var s = '';
+  var pulseScale = 1.0 + Math.sin(u * Math.PI * 8) * 0.03;
+  s += '<g ' + camera(0.85 * pulseScale, 0, 0) + '>';
+  s += rrectStroke(CX, (TOP + BOT) / 2, 920, BOT - TOP - 100, 40, WHITE, 6, 0.3);
+
+  // Kitchen core
+  s += rrect(CX, 350, 500, 140, 20, CORAL, 0.8);
+  s += line(CX - 150, 330, CX + 150, 330, WHITE, 6);
+  s += line(CX - 100, 370, CX + 100, 370, WHITE, 6);
+
+  var tableCoords = [
+    [300, 600], [540, 600], [780, 600],
+    [300, 950], [540, 950], [780, 950],
+    [300, 1300], [540, 1300], [780, 1300]
+  ];
+
+  for (var i = 0; i < tableCoords.length; i++) {
+    var tx = tableCoords[i][0], ty = tableCoords[i][1];
+    // chaotic tangled cross lines
+    s += pathTag("M " + tx + " " + ty + " Q " + (CX + (i%2===0?-200:200)) + " 700 " + CX + " 350", CORAL, 4, 0.8);
+    s += heroTable(tx, ty, 130, 'grid', 0.9);
+    // guest dots filling tables
+    s += dot(tx - 30, ty, 14, WHITE, 0.9);
+    s += dot(tx + 30, ty, 14, WHITE, 0.9);
+  }
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE */
+function scene6(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+  s += rrectStroke(CX, (TOP + BOT) / 2, 920, BOT - TOP - 100, 40, WHITE, 6, 0.35);
+
+  // Orderly wave of diners flowing in signal blue
+  for (var i = 0; i < 5; i++) {
+    var dy = lerp(TOP + 200, BOT - 200, (u + i * 0.2) % 1);
+    s += dot(780, dy, 16, BLUE, 0.7);
+    s += dot(780 + 40, dy + 20, 12, WHITE, 0.5);
+  }
+
+  // Window booth restored to amber calm
+  s += heroTable(740, 520, 200, 'amber', 0.8);
+  
+  // Corner table with calm stick figure nodding
+  s += heroTable(320, 1250, 140, 'blue', 0.9);
+  s += stickFigure(320, 1200, WHITE, 1.0, false, 1);
+  
+  // Nodding motion / understanding checkmark or calm posture
+  var nod = Math.sin(u * Math.PI * 4) * 5;
+  s += line(320, 1090, 320 + nod, 1070, WHITE, 7); // head tilt
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+/* ---------- master render ---------- */
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+/* ---------- boot / seek API ---------- */
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

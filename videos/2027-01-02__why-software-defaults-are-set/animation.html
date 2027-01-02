@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why Software Defaults Are Set For You</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #wrap { position: absolute; top: 0; left: 0; width: 1080px; height: 1920px; background: #111111; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <svg id="svg" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1080" height="1920" fill="#111111"/>
+    <g id="stage"></g>
+  </svg>
+</div>
+<script>
+"use strict";
+
+var W = 1080, H = 1920;
+var CX = 540, CY = 960;
+var TOP = 160, BOT = 1760;
+
+var WHITE = "#FFFFFF";
+var DIM   = "#8A93A6";
+var BLUE  = "#3b82f6";  // signal blue
+var AMBER = "#f59e0b";  // warm amber
+var CORAL = "#ef4444";  // coral red
+
+var DUR = 60;
+window.__duration = DUR;
+
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function easeOut(x) { x = clamp(x, 0, 1); return 1 - (1 - x) * (1 - x); }
+function easeIn(x) { x = clamp(x, 0, 1); return x * x; }
+function rnd(i) { var s = Math.sin((i + 1) * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function ramp(x, a, b) { return smooth((x - a) / (b - a)); }
+
+function line(x1, y1, x2, y2, col, sw, op) {
+  return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+         '" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function dot(x, y, r, col, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function ring(x, y, r, col, sw, op) {
+  return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="none" stroke="' + col +
+         '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrect(x, y, w, h, rad, col, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="' + col + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function rrectStroke(x, y, w, h, rad, col, sw, op) {
+  return '<rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+         '" rx="' + rad + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function pathTag(d, col, sw, op) {
+  return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw +
+         '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op == null ? 1 : op) + '"/>';
+}
+function chevron(x, y, size, col, op) {
+  var d = "M " + (x - size) + " " + (y + size * 0.55) + " L " + x + " " + (y - size * 0.55) + " L " + (x + size) + " " + (y + size * 0.55);
+  return pathTag(d, col, 10, op);
+}
+
+/* Hero stick figure */
+function stickFigure(x, y, armUp, col, op) {
+  op = (op == null ? 1 : op);
+  var g = '<g opacity="' + op + '">';
+  g += dot(x, y - 110, 24, col); // head
+  g += line(x, y - 86, x, y - 20, col, 10); // torso
+  g += line(x, y - 70, x + (armUp ? 40 : 30), y - (armUp ? 110 : 30), col, 8); // right arm
+  g += line(x, y - 70, x - 30, y - 40, col, 8); // left arm
+  g += line(x, y - 20, x - 22, y + 50, col, 8); // left leg
+  g += line(x, y - 20, x + 22, y + 50, col, 8); // right leg
+  g += '</g>';
+  return g;
+}
+
+/* Toggle switch component (hero element morphs across scenes) */
+function toggleSwitch(x, y, w, h, active, col, op) {
+  var g = '<g opacity="' + (op == null ? 1 : op) + '">';
+  g += rrect(x, y, w, h, h / 2, "#222222", 0.9);
+  g += rrectStroke(x, y, w, h, h / 2, col, 4, 0.9);
+  var knobX = active ? x + w / 4 : x - w / 4;
+  g += dot(knobX, y, h * 0.38, col, 0.95);
+  g += '</g>';
+  return g;
+}
+
+function camera(scale, tx, ty) {
+  return 'transform="translate(' + (CX + tx) + ' ' + (CY + ty) + ') scale(' + scale + ') translate(' + (-CX) + ' ' + (-CY) + ')"';
+}
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+
+/* SCENE 1 (0-10s): YOU + NEED — wall of endless config toggles */
+function scene1(u) {
+  var s = '';
+  var scale = lerp(1.0, 1.08, smooth(u));
+  s += '<g ' + camera(scale, 0, 0) + '>';
+  
+  // Background grid of toggles
+  for (var r = 0; r < 7; r++) {
+    for (var c = 0; c < 4; c++) {
+      var tx = 220 + c * 210;
+      var ty = TOP + 140 + r * 220;
+      var active = (rnd(r * 4 + c) > 0.4);
+      var col = active ? AMBER : DIM;
+      s += toggleSwitch(tx, ty, 110, 50, active, col, 0.75);
+    }
+  }
+
+  // Hero stick figure at bottom looking up
+  s += stickFigure(CX, BOT - 120, true, WHITE, 1);
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 2 (10-20s): GO — wall compresses into single pre-selected toggle & clean workspace */
+function scene2(u) {
+  var s = '';
+  var pan = lerp(-200, 0, smooth(ramp(u, 0, 0.4)));
+  s += '<g ' + camera(1.0, pan, 0) + '>';
+
+  // Streamlined panel
+  s += rrect(CX, (TOP + BOT) / 2, 700, 1300, 32, "#1a1a1a", 0.95);
+  s += rrectStroke(CX, (TOP + BOT) / 2, 700, 1300, 32, BLUE, 4, 0.8);
+
+  // Single active pre-selected toggle in center
+  s += toggleSwitch(CX, CY - 100, 240, 100, true, BLUE, 1);
+  s += line(CX - 220, CY + 50, CX + 220, CY + 50, DIM, 4, 0.5);
+  s += line(CX - 220, CY + 120, CX + 100, CY + 120, DIM, 4, 0.5);
+
+  // Stick figure diving in
+  var diveY = lerp(BOT + 100, BOT - 200, smooth(ramp(u, 0.2, 0.7)));
+  s += stickFigure(CX - 150, diveY, false, AMBER, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 3 (20-30s): SEARCH — magnifying glass over a coral red box with question mark */
+function scene3(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 0) + '>';
+
+  // Background dashboard structure
+  s += rrect(CX, (TOP + BOT) / 2, 800, 1400, 24, "#181818", 0.9);
+
+  // Coral red box with question mark
+  var boxX = CX, boxY = CY - 150;
+  s += rrect(boxX, boxY, 400, 300, 20, CORAL, 0.25);
+  s += rrectStroke(boxX, boxY, 400, 300, 20, CORAL, 6, 0.9);
+  
+  // Question mark shape inside box
+  s += pathTag("M " + (boxX - 50) + " " + (boxY - 60) + " C " + (boxX - 50) + " " + (boxY - 140) + ", " + (boxX + 50) + " " + (boxY - 140) + ", " + (boxX + 50) + " " + (boxY - 60) + " C " + (boxX + 50) + " " + (boxY - 10) + ", " + boxX + " " + boxY + ", " + boxX + " " + (boxY + 50), WHITE, 16, 0.9);
+  s += dot(boxX, boxY + 100, 10, WHITE, 0.9);
+
+  // Stick figure inspecting with magnifying glass
+  s += stickFigure(CX - 220, BOT - 300, false, WHITE, 1);
+  
+  // Magnifying glass handle and lens
+  var magX = boxX - 40, magY = boxY;
+  s += ring(magX, magY, 90, WHITE, 8, 0.9);
+  s += line(magX + 64, magY + 64, magX + 160, magY + 160, WHITE, 10, 0.9);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 4 (30-40s): FIND — toggle morphs into heavy inclined sliding ramp */
+function scene4(u) {
+  var s = '';
+  var zoomOut = lerp(1.0, 0.9, smooth(u));
+  s += '<g ' + camera(zoomOut, 0, 0) + '>';
+
+  // Massive inclined blue ramp across the frame
+  var rampPath = "M 150 " + (TOP + 100) + " L 930 " + (BOT - 100) + " L 930 " + (BOT + 100) + " L 150 " + (BOT + 100) + " Z";
+  s += '<path d="' + rampPath + '" fill="' + BLUE + '" opacity="0.25"/>';
+  s += line(150, TOP + 100, 930, BOT - 100, BLUE, 12, 0.95);
+
+  // Crowd of tiny dots sliding down effortlessly
+  var count = 18;
+  for (var i = 0; i < count; i++) {
+    var p = (u * 1.5 + i * 0.08) % 1;
+    var rx = lerp(180, 900, p);
+    var ry = lerp(TOP + 130, BOT - 130, p) + (i % 3) * 15;
+    s += dot(rx, ry, 12, WHITE, 0.9);
+  }
+
+  // Hero stick figure observing from top
+  s += stickFigure(220, TOP + 200, false, AMBER, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 5 (40-50s): TAKE — coral red toll gate forces flow down central blue chute */
+function scene5(u) {
+  var s = '';
+  s += '<g ' + camera(1.0, 0, 40) + '>';
+
+  // Central blue chute
+  s += rrect(CX, (TOP + BOT) / 2, 260, BOT - TOP - 100, 40, BLUE, 0.2);
+  s += rrectStroke(CX, (TOP + BOT) / 2, 260, BOT - TOP - 100, 40, BLUE, 6, 0.8);
+
+  // Coral red toll gate / barriers on sides
+  s += rrect(CX - 280, CY, 120, 400, 20, CORAL, 0.85);
+  s += rrect(CX + 280, CY, 120, 400, 20, CORAL, 0.85);
+  s += chevron(CX - 280, CY - 150, 30, WHITE, 0.9);
+  s += chevron(CX + 280, CY - 150, 30, WHITE, 0.9);
+
+  // Stick figures funneling down the center
+  for (var j = 0; j < 8; j++) {
+    var fy = TOP + 200 + (j * 180 + u * 300) % 1300;
+    s += dot(CX + (j % 2 === 0 ? -30 : 30), fy, 16, WHITE, 0.9);
+  }
+
+  s += stickFigure(CX, BOT - 200, true, AMBER, 1);
+
+  s += '</g>';
+  return s;
+}
+
+/* SCENE 6 (50-60s): RETURN + CHANGE — back to app screen with invisible blue gravity line */
+function scene6(u) {
+  var s = '';
+  var scale = lerp(0.9, 1.0, smooth(u));
+  s += '<g ' + camera(scale, 0, 0);
+
+  // Underlying persistent blue gravity track now visible
+  s += rrect(CX, (TOP + BOT) / 2, 140, BOT - TOP - 160, 70, BLUE, 0.22);
+  s += rrectStroke(CX, (TOP + BOT) / 2, 140, BOT - TOP - 160, 70, BLUE, 4, 0.6);
+
+  // Clean app interface panel callback to Scene 1
+  s += rrect(CX, (TOP + BOT) / 2, 720, 1400, 36, "#181818", 0.95);
+  s += rrectStroke(CX, (TOP + BOT) / 2, 720, 1400, 36, WHITE, 4, 0.3);
+
+  // Pre-checked toggle at top
+  s += toggleSwitch(CX, TOP + 300, 300, 120, true, BLUE, 0.95);
+  
+  // Secondary rows
+  s += toggleSwitch(CX, TOP + 550, 300, 120, false, DIM, 0.7);
+  s += toggleSwitch(CX, TOP + 800, 300, 120, true, BLUE, 0.7);
+
+  // Stick figure standing back at start position
+  s += stickFigure(CX, BOT - 220, false, AMBER, 1);
+
+  s += '</g>';
+  return s;
+}
+
+var SCENES = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+function render(t) {
+  t = clamp(t, 0, DUR);
+  var idx = Math.min(5, Math.floor(t / 10));
+  var u = (t - idx * 10) / 10;
+  if (t >= DUR) { idx = 5; u = 1; }
+  document.getElementById("stage").innerHTML = SCENES[idx](u);
+}
+
+window.__seek = function (s) { render(s); };
+function boot() { render(0); window.__ready = true; }
+if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  document.fonts.ready.then(boot);
+  setTimeout(function () { if (!window.__ready) boot(); }, 1500);
+} else { boot(); }
+
+if (!window.__recording) {
+  var start = null;
+  function tick(ts) {
+    if (start == null) start = ts;
+    render(((ts - start) / 1000) % DUR);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
